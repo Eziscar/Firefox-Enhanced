@@ -69,7 +69,6 @@ val pillAndWallpaperPatch = patch(
             category.addRow(xml, "bottom_gap", "Bottom gap", "Distance from the bottom of the screen")
             category.addRow(xml, "corners", "Address bar corner size", "Roundness of the address bar")
             category.addRow(xml, "corner_style", "Address bar design", "Rounded, curved, capsule or flat")
-            category.addRow(xml, "tint", "Menu and bar color", "How strongly the accent colors menus and bars")
             category.addRow(xml, "style", "Style", "Solid, tinted or glass look")
             category.addRow(xml, "transparency", "Transparency", "Fade the bar while browsing")
             xml.documentElement.appendChild(category)
