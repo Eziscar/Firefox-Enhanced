@@ -19,8 +19,8 @@ private const val ADDRESS_BOX_TAG = "ADDRESSBAR_URL_BOX"
 
 // Heights in dp, as the raw bits of a Float, and their smaller replacements.
 private val SMALLER = mapOf(
-    56f.toRawBits() to 46f.toRawBits(),
-    48f.toRawBits() to 40f.toRawBits(),
+    56f.toRawBits() to 44f.toRawBits(),
+    48f.toRawBits() to 36f.toRawBits(),
 )
 
 private val FIREFOX_SLIM = Compatibility(
