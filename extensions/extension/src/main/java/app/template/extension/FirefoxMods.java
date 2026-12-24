@@ -22,23 +22,36 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import android.content.Context;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.WeakHashMap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.RectF;
+import android.graphics.ColorFilter;
+import android.graphics.drawable.Drawable;
 
 public final class FirefoxMods {
     private static final String PREFS = "firefox_mods";
     private static final String SHAPE = "shape";
-    private static final String GAP = "gap";
+    private static final String GAP = "bottom_gap";
     private static final String STYLE = "style";
     private static final String TRANSPARENCY = "transparency";
+    private static final String WIDTH = "width";
+    private static final String HEIGHT = "height";
+    private static final String CORNERS = "corners";
+    private static final String CORNER_STYLE = "corner_style";
 
     private static final String[] SHAPES = {"Pill", "Rounded", "Soft square", "Off (normal Firefox bar)"};
     private static final int[] CORNERS_DP = {40, 20, 10, 0};
-    private static final String[] GAPS = {"Narrow", "Normal", "Wide"};
-    private static final int[] SIDE_GAPS_DP = {8, 16, 32};
     private static final String[] STYLES = {"Solid", "Tinted (wallpaper color)", "Glass look"};
 
     /** The settings each bar was last drawn with. */
@@ -62,25 +75,39 @@ public final class FirefoxMods {
         });
     }
 
-    private static void style(Activity activity, View root) {
-        int id = activity.getResources().getIdentifier("navigation_bar", "id", activity.getPackageName());
-        View bar = id == 0 ? null : root.findViewById(id);
-        if (bar == null || !(bar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
+    private static final WeakHashMap<View, Integer> HEIGHTS = new WeakHashMap<>();
+    private static final WeakHashMap<View, Wedges> WEDGES = new WeakHashMap<>();
 
+    private static View find(Activity activity, View root, String name) {
+        int id = activity.getResources().getIdentifier(name, "id", activity.getPackageName());
+        return id == 0 ? null : root.findViewById(id);
+    }
+
+    private static void style(Activity activity, View root) {
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
+        corners(activity, root, prefs);
+
+        View bar = find(activity, root, "navigation_bar");
+        if (bar == null || !(bar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
+        if (bar.getWidth() == 0 || bar.getHeight() == 0 || !(bar.getParent() instanceof View)) return;
+        if (!HEIGHTS.containsKey(bar)) HEIGHTS.put(bar, bar.getHeight());
+
         int shape = prefs.getInt(SHAPE, 0);
-        int gap = prefs.getInt(GAP, 1);
+        int width = prefs.getInt(WIDTH, 92);
+        int extra = prefs.getInt(HEIGHT, 0);
+        int gap = prefs.getInt(GAP, 8);
         int look = prefs.getInt(STYLE, 1);
         int transparency = prefs.getInt(TRANSPARENCY, 0);
-        boolean floating = CORNERS_DP[shape] > 0;
+        int parent = ((View) bar.getParent()).getWidth();
 
-        String wanted = shape + "," + gap + "," + look + "," + transparency;
+        String wanted = shape + "," + width + "," + extra + "," + gap + "," + look + ","
+                + transparency + "," + parent;
         if (wanted.equals(APPLIED.get(bar))) return;
         APPLIED.put(bar, wanted);
 
+        boolean floating = CORNERS_DP[shape] > 0;
         float density = activity.getResources().getDisplayMetrics().density;
         final float radius = CORNERS_DP[shape] * density;
-
         bar.setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
@@ -93,9 +120,164 @@ public final class FirefoxMods {
         bar.setForeground(floating ? overlay(activity, look, radius) : null);
 
         ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) bar.getLayoutParams();
-        margins.leftMargin = margins.rightMargin = floating ? (int) (SIDE_GAPS_DP[gap] * density) : 0;
-        margins.bottomMargin = floating ? (int) (8 * density) : 0;
+        margins.leftMargin = margins.rightMargin = floating ? parent * (100 - width) / 200 : 0;
+        margins.bottomMargin = floating ? (int) (gap * density) : 0;
+        int change = (int) (extra * density);
+        margins.height = change == 0 ? ViewGroup.LayoutParams.WRAP_CONTENT : HEIGHTS.get(bar) + change;
+        // Keep the buttons in the middle of the taller or shorter bar.
+        if (bar instanceof ViewGroup && ((ViewGroup) bar).getChildCount() > 0) {
+            ((ViewGroup) bar).getChildAt(0).setTranslationY(change / 2f);
+        }
         bar.setLayoutParams(margins);
+    }
+
+    /** Rounds the address bar, or curves the web page next to it like a screen's corners. */
+    private static void corners(Activity activity, View root, SharedPreferences prefs) {
+        Wedges wedges = WEDGES.get(root);
+        if (wedges == null) {
+            wedges = new Wedges();
+            WEDGES.put(root, wedges);
+            ((ViewGroup) root).getOverlay().add(wedges);
+        }
+        View bar = find(activity, root, "composable_toolbar");
+        float radius = prefs.getInt(CORNERS, 24) * activity.getResources().getDisplayMetrics().density;
+        boolean curved = prefs.getInt(CORNER_STYLE, 1) == 1;
+        if (bar == null || !bar.isShown() || bar.getHeight() == 0) {
+            wedges.update(0, 0, 0, 0, false, 0);
+            return;
+        }
+        int[] place = new int[2];
+        bar.getLocationInWindow(place);
+        final boolean top = place[1] < root.getHeight() / 2;
+
+        String wanted = radius + "," + curved + "," + top;
+        if (!wanted.equals(APPLIED.get(bar))) {
+            APPLIED.put(bar, wanted);
+            final float round = curved ? 0 : radius;
+            bar.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    // Only the corners that face the page are rounded.
+                    int hidden = (int) round;
+                    outline.setRoundRect(0, top ? -hidden : 0, view.getWidth(),
+                            view.getHeight() + (top ? 0 : hidden), round);
+                }
+            });
+            bar.setClipToOutline(round > 0);
+        }
+        int night = activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        wedges.update(place[0], top ? place[1] + bar.getHeight() : place[1], bar.getWidth(),
+                curved ? radius : 0, top, night == Configuration.UI_MODE_NIGHT_YES ? 0xFF1D1B1F : 0xFFFCFBFF);
+    }
+
+    /** Two small corner pieces drawn just past the address bar. */
+    private static final class Wedges extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private String last = "";
+        private float x, y, w, r;
+        private boolean top;
+
+        void update(float x, float y, float w, float r, boolean top, int color) {
+            String next = x + "," + y + "," + w + "," + r + "," + top + "," + color;
+            if (next.equals(last)) return;
+            last = next;
+            this.x = x;
+            this.y = y;
+            this.w = w;
+            this.r = r;
+            this.top = top;
+            paint.setColor(color);
+            setBounds(0, 0, 10000, 10000);
+            invalidateSelf();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            if (r > 0) draw(canvas, paint, x, y, w, r, top);
+        }
+
+        static void draw(Canvas canvas, Paint paint, float x, float y, float w, float r, boolean top) {
+            float a = top ? y : y - 2 * r;
+            Path path = new Path();
+            path.moveTo(x, y);
+            path.lineTo(x + r, y);
+            path.arcTo(new RectF(x, a, x + 2 * r, a + 2 * r), top ? 270 : 90, top ? -90 : 90);
+            path.close();
+            path.moveTo(x + w, y);
+            path.lineTo(x + w - r, y);
+            path.arcTo(new RectF(x + w - 2 * r, a, x + w, a + 2 * r), top ? 270 : 90, top ? 90 : -90);
+            path.close();
+            canvas.drawPath(path, paint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {}
+
+        @Override
+        public void setColorFilter(ColorFilter filter) {}
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /** A small drawing of the browser that follows the current settings. */
+    private static final class Preview extends View {
+        private final SharedPreferences prefs;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Preview(Context context, SharedPreferences prefs) {
+            super(context);
+            this.prefs = prefs;
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float dp = getResources().getDisplayMetrics().density;
+            float w = getWidth(), h = getHeight();
+            paint.setColor(0xFF6F8FB0);
+            canvas.drawRect(0, 0, w, h, paint);
+
+            // Address bar.
+            float top = 40 * dp;
+            float r = prefs.getInt(CORNERS, 24) * dp;
+            paint.setColor(0xFF1D1B1F);
+            if (prefs.getInt(CORNER_STYLE, 1) == 1) {
+                canvas.drawRect(0, 0, w, top, paint);
+                Wedges.draw(canvas, paint, 0, top, w, r, true);
+            } else {
+                canvas.drawRoundRect(new RectF(0, -r, w, top), r, r, paint);
+            }
+            paint.setColor(0xFF39373D);
+            canvas.drawRoundRect(new RectF(12 * dp, 7 * dp, w - 12 * dp, top - 7 * dp),
+                    13 * dp, 13 * dp, paint);
+
+            // Navigation bar.
+            int shape = prefs.getInt(SHAPE, 0);
+            boolean floating = CORNERS_DP[shape] > 0;
+            float side = floating ? w * (100 - prefs.getInt(WIDTH, 92)) / 200 : 0;
+            float bottom = h - (floating ? prefs.getInt(GAP, 8) * dp : 0);
+            float height = (48 + prefs.getInt(HEIGHT, 0)) * dp;
+            float round = Math.min(CORNERS_DP[shape] * dp, height / 2);
+            RectF bar = new RectF(side, bottom - height, w - side, bottom);
+            paint.setColor(0xFF2B2A33);
+            paint.setAlpha(255 - prefs.getInt(TRANSPARENCY, 0) * 255 / 100);
+            canvas.drawRoundRect(bar, round, round, paint);
+            int look = prefs.getInt(STYLE, 1);
+            if (floating && look > 0) {
+                paint.setColor(look == 1 ? 0x228AB4F8 : 0x24FFFFFF);
+                canvas.drawRoundRect(bar, round, round, paint);
+            }
+            paint.setColor(0xFFFFFFFF);
+            paint.setTextSize(18 * dp);
+            paint.setTextAlign(Paint.Align.CENTER);
+            String[] icons = {"\u2039", "\u203A", "+", "\u25A2", "\u22EE"};
+            for (int i = 0; i < icons.length; i++) {
+                canvas.drawText(icons[i], bar.left + bar.width() * (i + 0.5f) / icons.length,
+                        bar.centerY() + 6 * dp, paint);
+            }
+        }
     }
 
     /** A see-through layer drawn over the bar. */
@@ -137,14 +319,8 @@ public final class FirefoxMods {
                 Toast.makeText(this, "Removed. Force stop Firefox, open it and pick a wallpaper again.",
                         Toast.LENGTH_LONG).show();
                 finish();
-            } else if (option.equals(SHAPE)) {
-                chooseShape();
-            } else if (option.equals(GAP)) {
-                choose("Side gaps", GAPS, GAP, 1);
-            } else if (option.equals(STYLE)) {
-                choose("Bar style", STYLES, STYLE, 1);
             } else {
-                slide();
+                edit(option);
             }
         }
 
@@ -158,86 +334,96 @@ public final class FirefoxMods {
                     .setOnDismissListener(d -> finish());
         }
 
-        private void choose(String title, String[] names, String key, int fallback) {
+        private void edit(String key) {
             SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-            dialog(title)
-                    .setSingleChoiceItems(names, prefs.getInt(key, fallback), (d, which) -> {
-                        prefs.edit().putInt(key, which).apply();
-                        d.dismiss();
-                    })
-                    .show();
-        }
-
-        /** Each shape is drawn as a small bar, so you see it before choosing. */
-        private void chooseShape() {
-            SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-            AlertDialog.Builder builder = dialog("Bar shape");
-            float dp = getResources().getDisplayMetrics().density;
-            int pad = (int) (24 * dp);
-            LinearLayout list = new LinearLayout(builder.getContext());
-            list.setOrientation(LinearLayout.VERTICAL);
-            list.setPadding(pad, pad / 2, pad, pad / 2);
-            final AlertDialog dialog = builder.setView(list).create();
-            int selected = prefs.getInt(SHAPE, 0);
-            for (int i = 0; i < SHAPES.length; i++) {
-                final int which = i;
-                TextView name = new TextView(builder.getContext());
-                name.setText((i == selected ? "\u2713 " : "") + SHAPES[i]);
-                name.setPadding(0, (int) (8 * dp), 0, (int) (4 * dp));
-
-                TextView preview = new TextView(builder.getContext());
-                preview.setText("\u2039      \u203A      +      \u25A2      \u22EE");
-                preview.setTextColor(0xFFFFFFFF);
-                preview.setTextSize(18);
-                preview.setGravity(android.view.Gravity.CENTER);
-                GradientDrawable shape = new GradientDrawable();
-                shape.setColor(0xFF52525E);
-                shape.setCornerRadius(CORNERS_DP[i] * dp);
-                preview.setBackground(shape);
-
-                View.OnClickListener pick = v -> {
-                    prefs.edit().putInt(SHAPE, which).apply();
-                    dialog.dismiss();
-                };
-                name.setOnClickListener(pick);
-                preview.setOnClickListener(pick);
-                list.addView(name);
-                list.addView(preview, new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, (int) (48 * dp)));
+            String title;
+            String[] names = null;
+            int min = 0, max = 0, fallback = 0;
+            if (key.equals(SHAPE)) {
+                title = "Bar shape";
+                names = SHAPES;
+            } else if (key.equals(STYLE)) {
+                title = "Bar style";
+                names = STYLES;
+                fallback = 1;
+            } else if (key.equals(CORNER_STYLE)) {
+                title = "Address bar corner type";
+                names = new String[] {"Rounded bar", "Curved into the page"};
+                fallback = 1;
+            } else if (key.equals(WIDTH)) {
+                title = "Bar width (%)";
+                min = 60;
+                max = 100;
+                fallback = 92;
+            } else if (key.equals(HEIGHT)) {
+                title = "Bar height (change)";
+                min = -8;
+                max = 16;
+            } else if (key.equals(GAP)) {
+                title = "Bottom gap";
+                max = 32;
+                fallback = 8;
+            } else if (key.equals(CORNERS)) {
+                title = "Address bar corner size";
+                max = 40;
+                fallback = 24;
+            } else {
+                title = "Bar transparency (%)";
+                max = 60;
             }
-            dialog.setOnDismissListener(d -> finish());
-            dialog.show();
-        }
 
-        private void slide() {
-            SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-            AlertDialog.Builder builder = dialog("Bar transparency");
-            int pad = (int) (24 * getResources().getDisplayMetrics().density);
-            LinearLayout layout = new LinearLayout(builder.getContext());
+            AlertDialog.Builder builder = dialog(title);
+            Context context = builder.getContext();
+            float dp = getResources().getDisplayMetrics().density;
+            LinearLayout layout = new LinearLayout(context);
             layout.setOrientation(LinearLayout.VERTICAL);
+            int pad = (int) (20 * dp);
             layout.setPadding(pad, pad / 2, pad, 0);
-            TextView label = new TextView(builder.getContext());
-            label.setText(prefs.getInt(TRANSPARENCY, 0) + "%");
-            SeekBar seek = new SeekBar(builder.getContext());
-            // Capped so that the buttons never become invisible.
-            seek.setMax(60);
-            seek.setProgress(prefs.getInt(TRANSPARENCY, 0));
-            seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                @Override
-                public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
-                    label.setText(value + "%");
-                    prefs.edit().putInt(TRANSPARENCY, value).apply();
+            final Preview preview = new Preview(context, prefs);
+            layout.addView(preview, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, (int) (180 * dp)));
+
+            if (names != null) {
+                RadioGroup group = new RadioGroup(context);
+                for (int i = 0; i < names.length; i++) {
+                    RadioButton button = new RadioButton(context);
+                    button.setText(names[i]);
+                    button.setId(i + 1);
+                    group.addView(button);
                 }
+                group.check(prefs.getInt(key, fallback) + 1);
+                group.setOnCheckedChangeListener((g, id) -> {
+                    prefs.edit().putInt(key, id - 1).apply();
+                    preview.invalidate();
+                });
+                layout.addView(group);
+            } else {
+                final int low = min;
+                TextView label = new TextView(context);
+                label.setText(String.valueOf(prefs.getInt(key, fallback)));
+                SeekBar seek = new SeekBar(context);
+                seek.setMax(max - low);
+                seek.setProgress(prefs.getInt(key, fallback) - low);
+                seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                    @Override
+                    public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                        label.setText(String.valueOf(value + low));
+                        prefs.edit().putInt(key, value + low).apply();
+                        preview.invalidate();
+                    }
 
-                @Override
-                public void onStartTrackingTouch(SeekBar bar) {}
+                    @Override
+                    public void onStartTrackingTouch(SeekBar bar) {}
 
-                @Override
-                public void onStopTrackingTouch(SeekBar bar) {}
-            });
-            layout.addView(label);
-            layout.addView(seek);
-            builder.setView(layout).setPositiveButton("Done", null).show();
+                    @Override
+                    public void onStopTrackingTouch(SeekBar bar) {}
+                });
+                layout.addView(label);
+                layout.addView(seek);
+            }
+            ScrollView scroll = new ScrollView(context);
+            scroll.addView(layout);
+            builder.setView(scroll).setPositiveButton("Done", null).show();
         }
 
         @Override
