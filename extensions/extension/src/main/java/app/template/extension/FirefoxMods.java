@@ -49,7 +49,6 @@ public final class FirefoxMods {
     private static final String HEIGHT = "height";
     private static final String CORNERS = "corners";
     private static final String CORNER_STYLE = "corner_style";
-    private static final String TINT = "tint";
 
     private static final String[] SHAPES = {"Pill", "Rounded", "Soft square", "Off (normal Firefox bar)"};
     private static final int[] CORNERS_DP = {40, 20, 10, 0};
@@ -207,8 +206,7 @@ public final class FirefoxMods {
             final int edge = capsule ? (int) (2 * dp) : 0;
             // Move the address box and buttons inwards, so the corners do not cut them.
             int inset = side + (int) (Math.min(round, 22 * dp) * 0.4f);
-            int space = capsule ? (int) (3 * dp) : 0;
-            bar.setPadding(old[0] + inset, old[1] + space, old[2] + inset, old[3] + space);
+            bar.setPadding(old[0] + inset, old[1], old[2] + inset, old[3]);
             if (round > 0) bar.setBackgroundColor(color);
             bar.setOutlineProvider(new ViewOutlineProvider() {
                 @Override
@@ -288,17 +286,6 @@ public final class FirefoxMods {
             this.prefs = prefs;
         }
 
-        /** An approximation of the tint, for the preview only. */
-        private static int tinted(int base, int accent, int level) {
-            float part = new float[] {0f, 0.08f, 0.16f, 0.26f}[level];
-            int out = 0xFF000000;
-            for (int shift = 0; shift <= 16; shift += 8) {
-                int from = (base >> shift) & 0xFF, to = (accent >> shift) & 0xFF;
-                out |= (int) (from + (to - from) * part) << shift;
-            }
-            return out;
-        }
-
         @Override
         protected void onDraw(Canvas canvas) {
             float dp = getResources().getDisplayMetrics().density;
@@ -329,17 +316,6 @@ public final class FirefoxMods {
             canvas.drawRoundRect(new RectF(24 * dp, 7 * dp, w - 24 * dp, top - 5 * dp),
                     14 * dp, 14 * dp, paint);
 
-            // A sample of the three-dot menu in the chosen tint.
-            paint.setColor(tinted(base, accent, prefs.getInt(TINT, 2)));
-            canvas.drawRoundRect(new RectF(w * 0.45f, top + 10 * dp, w - 12 * dp, top + 70 * dp),
-                    12 * dp, 12 * dp, paint);
-            paint.setColor(accent);
-            for (int i = 0; i < 3; i++) {
-                float y = top + (24 + 16 * i) * dp;
-                canvas.drawRoundRect(new RectF(w * 0.5f, y, w - 30 * dp, y + 5 * dp),
-                        3 * dp, 3 * dp, paint);
-            }
-
             // Navigation bar.
             int shape = prefs.getInt(SHAPE, 0);
             boolean floating = CORNERS_DP[shape] > 0;
@@ -348,7 +324,7 @@ public final class FirefoxMods {
             float height = (48 + prefs.getInt(HEIGHT, 0)) * dp;
             float round = Math.min(CORNERS_DP[shape] * dp, height / 2);
             RectF bar = new RectF(side, bottom - height, w - side, bottom);
-            paint.setColor(tinted(surface(getContext()), accent, prefs.getInt(TINT, 2)));
+            paint.setColor(surface(getContext()));
             paint.setAlpha(255 - prefs.getInt(TRANSPARENCY, 0) * 255 / 100);
             canvas.drawRoundRect(bar, round, round, paint);
             int look = prefs.getInt(STYLE, 1);
@@ -437,10 +413,6 @@ public final class FirefoxMods {
                 title = "Address bar design";
                 names = new String[] {"Rounded edge", "Curved into the page", "Floating capsule", "Flat"};
                 fallback = 1;
-            } else if (key.equals(TINT)) {
-                title = "Menu and bar color";
-                names = new String[] {"Firefox gray", "Soft accent", "Strong accent", "Full accent"};
-                fallback = 2;
             } else if (key.equals(WIDTH)) {
                 title = "Bar width (%)";
                 min = 60;
@@ -514,9 +486,6 @@ public final class FirefoxMods {
             }
             ScrollView scroll = new ScrollView(context);
             scroll.addView(layout);
-            if (key.equals(TINT)) {
-                builder.setMessage("Tap Customize > Update colors afterwards to apply.");
-            }
             builder.setView(scroll).setPositiveButton("Done", null).show();
         }
 
