@@ -49,6 +49,7 @@ public final class FirefoxMods {
     private static final String HEIGHT = "height";
     private static final String CORNERS = "corners";
     private static final String CORNER_STYLE = "corner_style";
+    private static final String TINT = "tint";
 
     private static final String[] SHAPES = {"Pill", "Rounded", "Soft square", "Off (normal Firefox bar)"};
     private static final int[] CORNERS_DP = {40, 20, 10, 0};
@@ -92,6 +93,9 @@ public final class FirefoxMods {
         if (bar.getWidth() == 0 || bar.getHeight() == 0 || !(bar.getParent() instanceof View)) return;
         if (!HEIGHTS.containsKey(bar)) HEIGHTS.put(bar, bar.getHeight());
 
+        // Fade out with Firefox's scroll animation, so no edge or gap strip stays on screen.
+        bar.setAlpha((1f - prefs.getInt(TRANSPARENCY, 0) / 100f) * (1f - hidden(bar)));
+
         int shape = prefs.getInt(SHAPE, 0);
         int width = prefs.getInt(WIDTH, 92);
         int extra = prefs.getInt(HEIGHT, 0);
@@ -116,7 +120,6 @@ public final class FirefoxMods {
         });
         bar.setClipToOutline(floating);
         bar.setElevation(floating ? 6 * density : 0);
-        bar.setAlpha(1f - transparency / 100f);
         bar.setForeground(floating ? overlay(activity, look, radius) : null);
 
         ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) bar.getLayoutParams();
@@ -131,6 +134,41 @@ public final class FirefoxMods {
         bar.setLayoutParams(margins);
     }
 
+    /** How far Firefox has scrolled a toolbar away: 0 is fully shown, 1 is gone. */
+    private static float hidden(View bar) {
+        float moved = 0;
+        for (View v = bar; v != null; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+            moved += v.getTranslationY();
+        }
+        return bar.getHeight() == 0 ? 0 : Math.min(1f, Math.abs(moved) / bar.getHeight());
+    }
+
+    /** A color of the accent palette, so our drawings match Firefox's menus. */
+    private static int themed(Context context, int id, int fallback) {
+        if (Build.VERSION.SDK_INT < 31) return fallback;
+        try {
+            if (!(Boolean) Class.forName("app.fxaccent.FxColors").getMethod("enabled").invoke(null)) {
+                return fallback;
+            }
+            int color = (Integer) Class.forName("app.fxaccent.FxPalette")
+                    .getMethod("color", int.class).invoke(null, id);
+            return color != 0 ? color : context.getColor(id);
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    /** The toolbar background: surface container on Android 16+, neutral tone before. */
+    private static int surface(Context context) {
+        boolean night = (context.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        int id = Build.VERSION.SDK_INT >= 36 ? (night ? 0x0106009b : 0x01060070)
+                : (night ? 0x01060028 : 0x0106001f);
+        return themed(context, id, night ? 0xFF1D1B1F : 0xFFFCFBFF);
+    }
+
+    private static final WeakHashMap<View, int[]> PADDINGS = new WeakHashMap<>();
+
     /** Rounds the address bar, or curves the web page next to it like a screen's corners. */
     private static void corners(Activity activity, View root, SharedPreferences prefs) {
         Wedges wedges = WEDGES.get(root);
@@ -141,33 +179,51 @@ public final class FirefoxMods {
         }
         View bar = find(activity, root, "composable_toolbar");
         float radius = prefs.getInt(CORNERS, 24) * activity.getResources().getDisplayMetrics().density;
-        boolean curved = prefs.getInt(CORNER_STYLE, 1) == 1;
+        int design = prefs.getInt(CORNER_STYLE, 1);
+        boolean curved = design == 1;
         if (bar == null || !bar.isShown() || bar.getHeight() == 0) {
             wedges.update(0, 0, 0, 0, false, 0);
             return;
         }
         int[] place = new int[2];
         bar.getLocationInWindow(place);
+        float away = hidden(bar);
+        // A toolbar scrolled off the top can have a negative position.
         final boolean top = place[1] < root.getHeight() / 2;
+        float dp = activity.getResources().getDisplayMetrics().density;
+        int color = surface(activity);
 
-        String wanted = radius + "," + curved + "," + top;
+        String wanted = radius + "," + design + "," + top + "," + color;
         if (!wanted.equals(APPLIED.get(bar))) {
             APPLIED.put(bar, wanted);
-            final float round = curved ? 0 : radius;
+            if (!PADDINGS.containsKey(bar)) {
+                PADDINGS.put(bar, new int[] {bar.getPaddingLeft(), bar.getPaddingTop(),
+                        bar.getPaddingRight(), bar.getPaddingBottom()});
+            }
+            int[] old = PADDINGS.get(bar);
+            final boolean capsule = design == 2;
+            final float round = design == 0 || capsule ? radius : 0;
+            final int side = capsule ? (int) (8 * dp) : 0;
+            final int edge = capsule ? (int) (2 * dp) : 0;
+            // Move the address box and buttons inwards, so the corners do not cut them.
+            int inset = side + (int) (Math.min(round, 22 * dp) * 0.4f);
+            int space = capsule ? (int) (3 * dp) : 0;
+            bar.setPadding(old[0] + inset, old[1] + space, old[2] + inset, old[3] + space);
+            if (round > 0) bar.setBackgroundColor(color);
             bar.setOutlineProvider(new ViewOutlineProvider() {
                 @Override
                 public void getOutline(View view, Outline outline) {
-                    // Only the corners that face the page are rounded.
-                    int hidden = (int) round;
-                    outline.setRoundRect(0, top ? -hidden : 0, view.getWidth(),
-                            view.getHeight() + (top ? 0 : hidden), round);
+                    // Never more than half the height, or the corners eat the content.
+                    int r = (int) Math.min(round, view.getHeight() / 2f - edge);
+                    int extend = capsule ? 0 : r;
+                    outline.setRoundRect(side, top ? edge - extend : edge, view.getWidth() - side,
+                            view.getHeight() - edge + (top ? 0 : extend), r);
                 }
             });
             bar.setClipToOutline(round > 0);
         }
-        int night = activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         wedges.update(place[0], top ? place[1] + bar.getHeight() : place[1], bar.getWidth(),
-                curved ? radius : 0, top, night == Configuration.UI_MODE_NIGHT_YES ? 0xFF1D1B1F : 0xFFFCFBFF);
+                curved ? radius * (1f - away) : 0, top, color);
     }
 
     /** Two small corner pieces drawn just past the address bar. */
@@ -232,6 +288,17 @@ public final class FirefoxMods {
             this.prefs = prefs;
         }
 
+        /** An approximation of the tint, for the preview only. */
+        private static int tinted(int base, int accent, int level) {
+            float part = new float[] {0f, 0.08f, 0.16f, 0.26f}[level];
+            int out = 0xFF000000;
+            for (int shift = 0; shift <= 16; shift += 8) {
+                int from = (base >> shift) & 0xFF, to = (accent >> shift) & 0xFF;
+                out |= (int) (from + (to - from) * part) << shift;
+            }
+            return out;
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
             float dp = getResources().getDisplayMetrics().density;
@@ -242,16 +309,36 @@ public final class FirefoxMods {
             // Address bar.
             float top = 40 * dp;
             float r = prefs.getInt(CORNERS, 24) * dp;
-            paint.setColor(0xFF1D1B1F);
-            if (prefs.getInt(CORNER_STYLE, 1) == 1) {
+            int base = surface(getContext());
+            int accent = Build.VERSION.SDK_INT >= 31
+                    ? themed(getContext(), android.R.color.system_accent1_300, 0xFF8AB4F8) : 0xFF8AB4F8;
+            int design = prefs.getInt(CORNER_STYLE, 1);
+            r = Math.min(r, top / 2);
+            paint.setColor(base);
+            if (design == 1) {
                 canvas.drawRect(0, 0, w, top, paint);
                 Wedges.draw(canvas, paint, 0, top, w, r, true);
+            } else if (design == 2) {
+                canvas.drawRoundRect(new RectF(8 * dp, 3 * dp, w - 8 * dp, top), r, r, paint);
+            } else if (design == 3) {
+                canvas.drawRect(0, 0, w, top, paint);
             } else {
                 canvas.drawRoundRect(new RectF(0, -r, w, top), r, r, paint);
             }
-            paint.setColor(0xFF39373D);
-            canvas.drawRoundRect(new RectF(12 * dp, 7 * dp, w - 12 * dp, top - 7 * dp),
-                    13 * dp, 13 * dp, paint);
+            paint.setColor((accent & 0x00FFFFFF) | 0x40000000);
+            canvas.drawRoundRect(new RectF(24 * dp, 7 * dp, w - 24 * dp, top - 5 * dp),
+                    14 * dp, 14 * dp, paint);
+
+            // A sample of the three-dot menu in the chosen tint.
+            paint.setColor(tinted(base, accent, prefs.getInt(TINT, 2)));
+            canvas.drawRoundRect(new RectF(w * 0.45f, top + 10 * dp, w - 12 * dp, top + 70 * dp),
+                    12 * dp, 12 * dp, paint);
+            paint.setColor(accent);
+            for (int i = 0; i < 3; i++) {
+                float y = top + (24 + 16 * i) * dp;
+                canvas.drawRoundRect(new RectF(w * 0.5f, y, w - 30 * dp, y + 5 * dp),
+                        3 * dp, 3 * dp, paint);
+            }
 
             // Navigation bar.
             int shape = prefs.getInt(SHAPE, 0);
@@ -261,7 +348,7 @@ public final class FirefoxMods {
             float height = (48 + prefs.getInt(HEIGHT, 0)) * dp;
             float round = Math.min(CORNERS_DP[shape] * dp, height / 2);
             RectF bar = new RectF(side, bottom - height, w - side, bottom);
-            paint.setColor(0xFF2B2A33);
+            paint.setColor(tinted(surface(getContext()), accent, prefs.getInt(TINT, 2)));
             paint.setAlpha(255 - prefs.getInt(TRANSPARENCY, 0) * 255 / 100);
             canvas.drawRoundRect(bar, round, round, paint);
             int look = prefs.getInt(STYLE, 1);
@@ -347,9 +434,13 @@ public final class FirefoxMods {
                 names = STYLES;
                 fallback = 1;
             } else if (key.equals(CORNER_STYLE)) {
-                title = "Address bar corner type";
-                names = new String[] {"Rounded bar", "Curved into the page"};
+                title = "Address bar design";
+                names = new String[] {"Rounded edge", "Curved into the page", "Floating capsule", "Flat"};
                 fallback = 1;
+            } else if (key.equals(TINT)) {
+                title = "Menu and bar color";
+                names = new String[] {"Firefox gray", "Soft accent", "Strong accent", "Full accent"};
+                fallback = 2;
             } else if (key.equals(WIDTH)) {
                 title = "Bar width (%)";
                 min = 60;
@@ -423,6 +514,9 @@ public final class FirefoxMods {
             }
             ScrollView scroll = new ScrollView(context);
             scroll.addView(layout);
+            if (key.equals(TINT)) {
+                builder.setMessage("Tap Customize > Update colors afterwards to apply.");
+            }
             builder.setView(scroll).setPositiveButton("Done", null).show();
         }
 
