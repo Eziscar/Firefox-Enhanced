@@ -83,6 +83,9 @@ jobs:
           git -C /tmp/ff sparse-checkout set mobile/android/fenix/app/src
           python3 .github/scripts/brand.py /tmp/ff
 
+      - name: Fix accent color for Nightly
+        run: python3 .github/scripts/fix_accent.py
+
       - name: Build
         env:
           GITHUB_ACTOR: ${{ github.actor }}
