@@ -42,7 +42,29 @@ jobs:
           cp $heval/shared/Constants.kt $heval/shared/CheckedInstructions.kt $ours/shared/
           cp -r $heval/shared/misc/dns $ours/shared/misc/
 
-          printf '\ndependencies {\n    implementation("app.morphe:morphe-patches-library:2.1.1")\n}\n' >> patches/build.gradle.kts
+          # The one function Heval's patches need from morphe-patches-library (GPLv3).
+          # Adding the whole library causes duplicate classes and breaks the build.
+          mkdir -p patches/src/main/kotlin/app/morphe/util
+          cat > patches/src/main/kotlin/app/morphe/util/ControlFlow.kt <<'KOTLIN'
+          package app.morphe.util
+
+          import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
+          import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
+          import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
+          import app.morphe.patcher.extensions.InstructionExtensions.removeInstruction
+          import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
+          import app.morphe.patcher.util.smali.ExternalLabel
+
+          fun MutableMethod.addInstructionsAtControlFlowLabel(
+              insertIndex: Int,
+              instructions: String,
+              vararg externalLabels: ExternalLabel,
+          ) {
+              addInstruction(insertIndex + 1, getInstruction(insertIndex))
+              addInstructionsWithLabels(insertIndex + 1, instructions, *externalLabels)
+              removeInstruction(insertIndex)
+          }
+          KOTLIN
 
       - name: Build
         env:
