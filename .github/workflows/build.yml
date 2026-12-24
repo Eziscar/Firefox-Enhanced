@@ -71,8 +71,11 @@ jobs:
         run: |
           find patches/src/main/kotlin -name '*.kt' -exec sed -i -E \
             -e 's/"org\.mozilla\.firefox"/"org.mozilla.fenix"/g' \
-            -e '/^[[:space:]]*signatures = setOf\(.*\),/d' \
-            -e 's/targets = listOf\(/targets = listOf(AppTarget(version = null, isExperimental = true), /' {} +
+            -e '/^[[:space:]]*signatures = setOf\(.*\),/d' {} +
+          # Allow any Nightly version, but never add a second "any version" entry: Morphe
+          # rejects duplicates and then loads no patches at all.
+          find patches/src/main/kotlin -name '*.kt' -exec perl -0pi -e \
+            's/targets = listOf\((?!(?:\s|\/\/[^\n]*\n)*AppTarget\(\s*version = null)/targets = listOf(AppTarget(version = null, isExperimental = true), /g' {} +
 
       - name: Get regular Firefox branding
         run: |
