@@ -7,9 +7,11 @@ import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.patch
+import org.w3c.dom.Document
+import org.w3c.dom.Element
 
 private const val MODS = "Lapp/template/extension/FirefoxMods;"
-private const val PICKER = "app.template.extension.FirefoxMods\$SettingsActivity"
+private const val PICKER = "app.template.extension.FirefoxMods\$OptionActivity"
 
 private val FIREFOX_UI = Compatibility(
     name = "Firefox",
@@ -30,8 +32,8 @@ private object HomeActivityOnCreate : Fingerprint(
 
 @Suppress("unused")
 val pillAndWallpaperPatch = patch(
-    name = "Pill navigation bar and custom wallpaper",
-    description = "Floating navigation bar while browsing, with wallpaper and transparency options in Settings > Customize.",
+    name = "Floating navigation bar and custom wallpaper",
+    description = "Floating navigation bar while browsing, with options inside Customize and Homepage settings. Also enables menu customization.",
     default = true,
 ) {
     compatibleWith(FIREFOX_UI)
@@ -44,29 +46,56 @@ val pillAndWallpaperPatch = patch(
             "invoke-static/range { p0 .. p0 }, $MODS->install(Landroid/app/Activity;)V",
         )
 
-        // Register the options screen.
+        // Register the screen that shows the option dialogs.
         document("AndroidManifest.xml").use { manifest ->
             val activity = manifest.createElement("activity").apply {
                 setAttribute("android:name", PICKER)
-                setAttribute("android:label", "Patch options")
                 setAttribute("android:exported", "false")
-                setAttribute("android:theme", "@android:style/Theme.DeviceDefault.DayNight")
+                setAttribute("android:theme", "@android:style/Theme.Translucent.NoTitleBar")
             }
             manifest.getElementsByTagName("application").item(0).appendChild(activity)
         }
 
-        // Add an entry to Firefox's Customize settings that opens it.
+        // Bar options, in Settings > Customize.
         document("res/xml/customization_preferences.xml").use { xml ->
-            val entry = xml.createElement("androidx.preference.Preference").apply {
-                setAttribute("android:title", "Patch options")
-                setAttribute("android:summary", "Wallpaper and transparency")
+            val category = xml.createElement("androidx.preference.PreferenceCategory").apply {
+                setAttribute("android:title", "Floating navigation bar")
+                setAttribute("android:layout", "@layout/preference_cat_style")
+                setAttribute("app:iconSpaceReserved", "false")
             }
-            val intent = xml.createElement("intent").apply {
-                setAttribute("android:targetPackage", "org.mozilla.firefox")
-                setAttribute("android:targetClass", PICKER)
-            }
-            entry.appendChild(intent)
-            xml.documentElement.appendChild(entry)
+            category.addRow(xml, "shape", "Shape", "Pill, rounded, soft square or off")
+            category.addRow(xml, "gap", "Side gaps", "How far the bar floats from the edges")
+            category.addRow(xml, "style", "Style", "Solid, tinted or glass look")
+            category.addRow(xml, "transparency", "Transparency", "Fade the bar while browsing")
+            xml.documentElement.appendChild(category)
+        }
+
+        // Wallpaper, in Settings > Homepage.
+        document("res/xml/home_preferences.xml").use { xml ->
+            val root = xml.documentElement
+            val row = root.addRow(
+                xml,
+                "wallpaper",
+                "Your own wallpaper",
+                "Choose a picture wallpaper first, then pick your image",
+            )
+            // Put it first, next to Firefox's wallpapers.
+            root.insertBefore(row, root.firstChild)
         }
     }
+}
+
+/** Adds a settings row that opens one of the option dialogs. */
+private fun Element.addRow(xml: Document, option: String, title: String, summary: String): Element {
+    val row = xml.createElement("androidx.preference.Preference")
+    row.setAttribute("android:title", title)
+    row.setAttribute("android:summary", summary)
+    row.setAttribute("app:iconSpaceReserved", "false")
+    val intent = xml.createElement("intent")
+    intent.setAttribute("android:action", option)
+    intent.setAttribute("android:targetPackage", "org.mozilla.firefox")
+    intent.setAttribute("android:targetClass", PICKER)
+    row.appendChild(intent)
+    appendChild(row)
+    return row
 }
