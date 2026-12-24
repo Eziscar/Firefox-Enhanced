@@ -8,8 +8,10 @@ import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.classDefByStrings
 import app.morphe.patcher.patch.classDefForEach
+import app.morphe.patcher.patch.listDecodableFiles
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.resourceFile
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
@@ -29,6 +31,16 @@ private val FIREFOX = Compatibility(
         AppTarget(version = "161.0.1", isExperimental = true),
     ),
 )
+
+// Settings screens are not Compose. AndroidX Preference draws their lines with this drawable.
+private const val SETTINGS_DIVIDER = "preference_list_divider_material"
+
+private val EMPTY_DIVIDER = """<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <size android:height="0dp" />
+    <solid android:color="#00000000" />
+</shape>
+"""
 
 private fun Instruction.string() =
     ((this as? ReferenceInstruction)?.reference as? StringReference)?.string
@@ -50,12 +62,22 @@ private fun MethodReference.looksLikeDivider(): Boolean {
 @Suppress("unused")
 val removeDividersPatch = patch(
     name = "Remove divider lines",
-    description = "Removes the gray line on the toolbars. Also removes other Compose divider lines.",
+    description = "Removes the gray lines in Settings, on the toolbars and in other Compose screens.",
     default = true,
 ) {
     compatibleWith(FIREFOX)
 
     execute {
+        // Settings: make every version of the divider drawable empty.
+        val settingsDividers = listDecodableFiles("res/**").filter {
+            it.startsWith("res/drawable") &&
+                it.substringAfterLast('/') == "$SETTINGS_DIVIDER.xml"
+        }
+        if (settingsDividers.isEmpty()) {
+            throw PatchException("Settings divider drawable not found: $SETTINGS_DIVIDER")
+        }
+        settingsDividers.forEach { resourceFile(it).writeText(EMPTY_DIVIDER) }
+
         // 1. Find the divider function through the one call that is easy to identify.
         val dividers = mutableSetOf<String>()
         classDefByStrings(DIVIDER_TAG).forEach { classDef ->
