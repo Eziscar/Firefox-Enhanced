@@ -66,6 +66,20 @@ jobs:
           }
           KOTLIN
 
+      # Nightly has menu item editing and applies menu order on the home screen.
+      - name: Retarget to Firefox Nightly
+        run: |
+          find patches/src/main/kotlin -name '*.kt' -exec sed -i -E \
+            -e 's/"org\.mozilla\.firefox"/"org.mozilla.fenix"/g' \
+            -e '/^[[:space:]]*signatures = setOf\(.*\),/d' \
+            -e 's/targets = listOf\(/targets = listOf(AppTarget(version = null, isExperimental = true), /' {} +
+
+      - name: Get regular Firefox branding
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse --branch release https://github.com/mozilla-firefox/firefox.git /tmp/ff
+          git -C /tmp/ff sparse-checkout set mobile/android/fenix/app/src
+          python3 .github/scripts/brand.py /tmp/ff
+
       - name: Build
         env:
           GITHUB_ACTOR: ${{ github.actor }}
