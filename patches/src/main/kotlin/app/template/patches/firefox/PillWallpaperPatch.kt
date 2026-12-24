@@ -64,7 +64,11 @@ val pillAndWallpaperPatch = patch(
                 setAttribute("app:iconSpaceReserved", "false")
             }
             category.addRow(xml, "shape", "Shape", "Pill, rounded, soft square or off")
-            category.addRow(xml, "gap", "Side gaps", "How far the bar floats from the edges")
+            category.addRow(xml, "width", "Width", "How wide the floating bar is")
+            category.addRow(xml, "height", "Height", "Make the bar taller or shorter")
+            category.addRow(xml, "bottom_gap", "Bottom gap", "Distance from the bottom of the screen")
+            category.addRow(xml, "corners", "Address bar corner size", "Roundness next to the page")
+            category.addRow(xml, "corner_style", "Address bar corner type", "Rounded bar or curved page")
             category.addRow(xml, "style", "Style", "Solid, tinted or glass look")
             category.addRow(xml, "transparency", "Transparency", "Fade the bar while browsing")
             xml.documentElement.appendChild(category)
