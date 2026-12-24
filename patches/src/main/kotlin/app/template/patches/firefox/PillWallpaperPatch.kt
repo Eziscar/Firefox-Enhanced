@@ -9,7 +9,7 @@ import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.patch
 
 private const val MODS = "Lapp/template/extension/FirefoxMods;"
-private const val PICKER = "app.template.extension.FirefoxMods\$WallpaperPicker"
+private const val PICKER = "app.template.extension.FirefoxMods\$SettingsActivity"
 
 private val FIREFOX_UI = Compatibility(
     name = "Firefox",
@@ -31,7 +31,7 @@ private object HomeActivityOnCreate : Fingerprint(
 @Suppress("unused")
 val pillAndWallpaperPatch = patch(
     name = "Pill navigation bar and custom wallpaper",
-    description = "Floating navigation bar while browsing, plus an app icon to set your own wallpaper.",
+    description = "Floating navigation bar while browsing, with wallpaper and transparency options in Settings > Customize.",
     default = true,
 ) {
     compatibleWith(FIREFOX_UI)
@@ -44,28 +44,29 @@ val pillAndWallpaperPatch = patch(
             "invoke-static/range { p0 .. p0 }, $MODS->install(Landroid/app/Activity;)V",
         )
 
-        // Add the wallpaper picker to the app, with its own launcher icon.
+        // Register the options screen.
         document("AndroidManifest.xml").use { manifest ->
             val activity = manifest.createElement("activity").apply {
                 setAttribute("android:name", PICKER)
-                setAttribute("android:label", "Firefox wallpaper")
-                setAttribute("android:exported", "true")
-                setAttribute("android:taskAffinity", "")
-                setAttribute("android:excludeFromRecents", "true")
+                setAttribute("android:label", "Patch options")
+                setAttribute("android:exported", "false")
+                setAttribute("android:theme", "@android:style/Theme.DeviceDefault.DayNight")
             }
-            val filter = manifest.createElement("intent-filter")
-            filter.appendChild(
-                manifest.createElement("action").apply {
-                    setAttribute("android:name", "android.intent.action.MAIN")
-                },
-            )
-            filter.appendChild(
-                manifest.createElement("category").apply {
-                    setAttribute("android:name", "android.intent.category.LAUNCHER")
-                },
-            )
-            activity.appendChild(filter)
             manifest.getElementsByTagName("application").item(0).appendChild(activity)
+        }
+
+        // Add an entry to Firefox's Customize settings that opens it.
+        document("res/xml/customization_preferences.xml").use { xml ->
+            val entry = xml.createElement("androidx.preference.Preference").apply {
+                setAttribute("android:title", "Patch options")
+                setAttribute("android:summary", "Wallpaper and transparency")
+            }
+            val intent = xml.createElement("intent").apply {
+                setAttribute("android:targetPackage", "org.mozilla.firefox")
+                setAttribute("android:targetClass", PICKER)
+            }
+            entry.appendChild(intent)
+            xml.documentElement.appendChild(entry)
         }
     }
 }
