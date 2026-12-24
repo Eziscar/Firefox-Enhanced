@@ -2,6 +2,24 @@ package app.template.extension;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
+import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.ImageView;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
@@ -59,6 +77,67 @@ public final class FirefoxMods {
     /** The settings each bar was last drawn with. */
     private static final WeakHashMap<View, String> APPLIED = new WeakHashMap<>();
 
+    /**
+     * Called before Firefox downloads a site icon. A shortcut added by URL has no icon address
+     * yet, so point Firefox at the site's own standard icon files.
+     * Firefox's class names change every build, so members are found by their types.
+     */
+    public static Object icons(Object request, Class<?> resourceClass) {
+        try {
+            String url = null;
+            List<?> resources = null;
+            for (Field field : request.getClass().getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers())) continue;
+                field.setAccessible(true);
+                if (field.getType() == String.class) url = (String) field.get(request);
+                if (field.getType() == List.class) resources = (List<?>) field.get(request);
+            }
+            if (url == null || resources == null || !resources.isEmpty()) return request;
+            Uri uri = Uri.parse(url.contains("://") ? url : "https://" + url);
+            String scheme = uri.getScheme();
+            if (!("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                    || uri.getEncodedAuthority() == null) return request;
+            String site = scheme + "://" + uri.getEncodedAuthority();
+
+            Constructor<?> create = null;
+            for (Constructor<?> c : resourceClass.getDeclaredConstructors()) {
+                if (c.getParameterTypes().length == 5) create = c;
+            }
+            if (create == null) return request;
+            create.setAccessible(true);
+            Class<?> types = create.getParameterTypes()[1];
+
+            List<Object> found = new ArrayList<>();
+            String[][] files = {
+                    {"APPLE_TOUCH_ICON", "/apple-touch-icon.png"},
+                    {"APPLE_TOUCH_ICON", "/apple-touch-icon-precomposed.png"},
+                    {"FAVICON", "/favicon.ico"}};
+            for (String[] file : files) {
+                for (Field field : types.getDeclaredFields()) {
+                    if (field.getType() != types || !Modifier.isStatic(field.getModifiers())) continue;
+                    field.setAccessible(true);
+                    Object type = field.get(null);
+                    if (((Enum<?>) type).name().equals(file[0])) {
+                        found.add(create.newInstance(site + file[1], type,
+                                Collections.emptyList(), null, false));
+                    }
+                }
+            }
+
+            for (Method copy : request.getClass().getDeclaredMethods()) {
+                Class<?>[] wanted = copy.getParameterTypes();
+                if (Modifier.isStatic(copy.getModifiers()) && wanted.length == 2
+                        && wanted[0] == request.getClass() && wanted[1] == List.class) {
+                    copy.setAccessible(true);
+                    return copy.invoke(null, request, found);
+                }
+            }
+        } catch (Exception e) {
+            Log.w("FirefoxMods", "Could not add site icons", e);
+        }
+        return request;
+    }
+
     /** Called from HomeActivity.onCreate. */
     public static void install(final Activity activity) {
         // Post so that Firefox finishes setting up its window first.
@@ -67,10 +146,13 @@ public final class FirefoxMods {
             activity.getSharedPreferences("fenix_preferences", Activity.MODE_PRIVATE)
                     .edit()
                     .putBoolean("pref_key_enable_menu_customization_screen", true)
+                    // No sponsored shortcuts: only sites should appear that you use or add.
+                    .putBoolean("pref_key_enable_contile", false)
                     .apply();
 
             View root = activity.getWindow().getDecorView();
             root.getViewTreeObserver().addOnPreDrawListener(() -> {
+                cards(activity, root);
                 style(activity, root);
                 return true;
             });
@@ -83,6 +165,62 @@ public final class FirefoxMods {
     private static View find(Activity activity, View root, String name) {
         int id = activity.getResources().getIdentifier(name, "id", activity.getPackageName());
         return id == 0 ? null : root.findViewById(id);
+    }
+
+    private static final WeakHashMap<View, Drawable> CARDS = new WeakHashMap<>();
+    private static final WeakHashMap<View, String> CARD_STATE = new WeakHashMap<>();
+
+    /** Groups settings rows into rounded cards, like Google's apps. */
+    private static void cards(Activity activity, View root) {
+        View found = find(activity, root, "recycler_view");
+        if (!(found instanceof ViewGroup) || !(found.getParent() instanceof View)
+                || ((View) found.getParent()).getId() != android.R.id.list_container) return;
+        ViewGroup list = (ViewGroup) found;
+        // Child order can differ from screen order while the list recycles rows.
+        View[] rows = new View[list.getChildCount()];
+        for (int i = 0; i < rows.length; i++) rows[i] = list.getChildAt(i);
+        Arrays.sort(rows, (a, b) -> Integer.compare(a.getTop(), b.getTop()));
+
+        float dp = activity.getResources().getDisplayMetrics().density;
+        boolean night = (activity.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        int color = themed(activity, night ? android.R.color.system_neutral1_800
+                : android.R.color.system_neutral1_50, night ? 0xFF2B2A33 : 0xFFF0EFF5);
+
+        for (int i = 0; i < rows.length; i++) {
+            View row = rows[i];
+            // Section headings are the only rows that can't be tapped. Disabled rows still can.
+            if (!row.isClickable() || !(row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) {
+                continue;
+            }
+            boolean first = i == 0 || !rows[i - 1].isClickable();
+            boolean last = i == rows.length - 1 || !rows[i + 1].isClickable();
+            float big = 24 * dp, small = 4 * dp;
+            float t = first ? big : small, b = last ? big : small;
+            String wanted = t + "," + b + "," + color;
+            Drawable old = CARDS.get(row);
+            if (old == null || row.getBackground() != old
+                    || !wanted.equals(CARD_STATE.get(row))) {
+                GradientDrawable card = new GradientDrawable();
+                card.setColor(color);
+                card.setCornerRadii(new float[] {t, t, t, t, b, b, b, b});
+                RippleDrawable ripple = new RippleDrawable(
+                        ColorStateList.valueOf(0x33888888), card, null);
+                int l = row.getPaddingLeft(), top = row.getPaddingTop();
+                int r = row.getPaddingRight(), bottom = row.getPaddingBottom();
+                row.setBackground(ripple);
+                row.setPadding(l, top, r, bottom);
+                CARD_STATE.put(row, wanted);
+                CARDS.put(row, ripple);
+            }
+            ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) row.getLayoutParams();
+            int side = (int) (12 * dp), gap = (int) (2 * dp);
+            if (margins.leftMargin != side || margins.bottomMargin != gap) {
+                margins.leftMargin = margins.rightMargin = side;
+                margins.bottomMargin = gap;
+                row.setLayoutParams(margins);
+            }
+        }
     }
 
     private static void style(Activity activity, View root) {
@@ -411,19 +549,147 @@ public final class FirefoxMods {
             if (option == null) {
                 finish();
             } else if (option.equals("wallpaper")) {
-                if (state != null) return;
-                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("image/*");
-                startActivityForResult(intent, PICK);
-            } else if (option.equals("remove_wallpaper")) {
-                restore();
-                Toast.makeText(this, "Removed. Force stop Firefox, open it and pick a wallpaper again.",
-                        Toast.LENGTH_LONG).show();
-                finish();
+                // After a rotation, the picker is still open and will return here.
+                if (state == null || !state.getBoolean("picking")) sheet();
             } else {
                 edit(option);
             }
+        }
+
+        private boolean picking;
+
+        @Override
+        protected void onSaveInstanceState(Bundle state) {
+            super.onSaveInstanceState(state);
+            state.putBoolean("picking", picking);
+        }
+
+        private void pick() {
+            picking = true;
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("image/*");
+            startActivityForResult(intent, PICK);
+        }
+
+        /** The folder of the wallpaper selected in Firefox, or null if it has no picture. */
+        private File selected() {
+            String current = getSharedPreferences("fenix_preferences", MODE_PRIVATE)
+                    .getString("pref_key_current_wallpaper", "");
+            File folder = new File(new File(getFilesDir(), "wallpapers"), current);
+            return current.isEmpty() || !folder.isDirectory() ? null : folder;
+        }
+
+        /** A bottom sheet, like the ones in Google's apps. */
+        private void sheet() {
+            boolean night = (getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+            float dp = getResources().getDisplayMetrics().density;
+            int text = night ? 0xFFE6E1E5 : 0xFF1D1B20;
+            Dialog dialog = new Dialog(this, night
+                    ? android.R.style.Theme_DeviceDefault_Dialog
+                    : android.R.style.Theme_DeviceDefault_Light_Dialog);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+            LinearLayout layout = new LinearLayout(dialog.getContext());
+            layout.setOrientation(LinearLayout.VERTICAL);
+            layout.setPadding(0, (int) (20 * dp), 0, (int) (24 * dp));
+            GradientDrawable back = new GradientDrawable();
+            back.setColor(surface(this));
+            float r = 28 * dp;
+            back.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+            layout.setBackground(back);
+
+            TextView title = new TextView(dialog.getContext());
+            title.setText("Wallpaper");
+            title.setTextSize(22);
+            title.setTextColor(text);
+            title.setPadding((int) (24 * dp), 0, (int) (24 * dp), (int) (12 * dp));
+            layout.addView(title);
+
+            File folder = selected();
+            boolean custom = folder != null && new File(folder, "portrait.png.orig").exists();
+            if (custom) {
+                ImageView preview = new ImageView(dialog.getContext());
+                preview.setImageBitmap(BitmapFactory.decodeFile(
+                        new File(folder, "thumbnail.png").getPath()));
+                preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                preview.setClipToOutline(true);
+                preview.setOutlineProvider(new ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, Outline outline) {
+                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), 16 * dp);
+                    }
+                });
+                LinearLayout.LayoutParams size =
+                        new LinearLayout.LayoutParams((int) (110 * dp), (int) (180 * dp));
+                size.gravity = Gravity.CENTER_HORIZONTAL;
+                size.bottomMargin = (int) (12 * dp);
+                layout.addView(preview, size);
+            }
+
+            if (folder == null) {
+                TextView hint = item(dialog, "First pick any picture wallpaper in Firefox, "
+                        + "then come back here.", 0, text);
+                hint.setTextSize(14);
+                layout.addView(hint);
+            } else {
+                TextView choose = item(dialog, custom ? "Change photo" : "Choose photo",
+                        android.R.drawable.ic_menu_gallery, text);
+                choose.setOnClickListener(v -> {
+                    dialog.dismiss();
+                    pick();
+                });
+                layout.addView(choose);
+            }
+            if (custom) {
+                TextView remove = item(dialog, "Remove photo",
+                        android.R.drawable.ic_menu_delete, text);
+                remove.setOnClickListener(v -> {
+                    restore();
+                    Toast.makeText(this, "Removed. Force stop Firefox, open it and pick a "
+                            + "wallpaper again.", Toast.LENGTH_LONG).show();
+                    dialog.dismiss();
+                    finish();
+                });
+                layout.addView(remove);
+            }
+
+            dialog.setContentView(layout);
+            dialog.setOnCancelListener(d -> finish());
+            Window window = dialog.getWindow();
+            window.setBackgroundDrawable(new ColorDrawable(0));
+            window.getDecorView().setPadding(0, 0, 0, 0);
+            window.setGravity(Gravity.BOTTOM);
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0.5f);
+            dialog.show();
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+
+        /** One row of the sheet: an icon and a label. */
+        private TextView item(Dialog dialog, String label, int icon, int color) {
+            float dp = getResources().getDisplayMetrics().density;
+            TextView row = new TextView(dialog.getContext());
+            row.setText(label);
+            row.setTextSize(16);
+            row.setTextColor(color);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinHeight((int) (56 * dp));
+            row.setPadding((int) (24 * dp), 0, (int) (24 * dp), 0);
+            if (icon != 0) {
+                Drawable picture = dialog.getContext().getDrawable(icon).mutate();
+                picture.setTint(color);
+                picture.setBounds(0, 0, (int) (24 * dp), (int) (24 * dp));
+                row.setCompoundDrawablesRelative(picture, null, null, null);
+                row.setCompoundDrawablePadding((int) (16 * dp));
+                TypedValue ripple = new TypedValue();
+                dialog.getContext().getTheme().resolveAttribute(
+                        android.R.attr.selectableItemBackground, ripple, true);
+                row.setBackgroundResource(ripple.resourceId);
+            }
+            return row;
         }
 
         private AlertDialog.Builder dialog(String title) {
