@@ -79,8 +79,15 @@ val pillAndWallpaperPatch = patch(
                 "Your own wallpaper",
                 "Choose a picture wallpaper first, then pick your image",
             )
-            // Put it first, next to Firefox's wallpapers.
+            val remove = root.addRow(
+                xml,
+                "remove_wallpaper",
+                "Remove your wallpaper",
+                "Bring back Firefox's own pictures",
+            )
+            // Put them first, next to Firefox's wallpapers.
             root.insertBefore(row, root.firstChild)
+            root.insertBefore(remove, row.nextSibling)
         }
     }
 }
