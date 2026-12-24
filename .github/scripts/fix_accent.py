@@ -10,8 +10,20 @@ def swap(old, new):
     text = text.replace(old, new)
 
 swap("classDefForEach { if (it.sourceFile in COLOR_SOURCE_FILES) classes += it }",
-     """classDefForEach {
-        if (it.sourceFile in COLOR_SOURCE_FILES || it.type.startsWith("Lmozilla/components/ui/colors/")) classes += it
+     """val grays = setOf(
+        0xFF1D1B1FL, 0xFF252428L, 0xFF312F33L, 0xFF171519L, 0xFFF7F6FBL, 0xFFEFEDF2L, 0xFFE3E2E7L, 0xFFFCFBFFL,
+    )
+    // Nightly copies these grays into classes with no source file name, so also find classes by value.
+    classDefForEach { c ->
+        val hasGray = c.methods.any { m ->
+            m.implementation?.instructions?.any { i ->
+                val v = (i as? WideLiteralInstruction)?.wideLiteral
+                v != null && (v in grays || (v and 0xFFFFFFFFL == 0L && (v ushr 32) in grays))
+            } == true
+        }
+        if (hasGray || c.sourceFile in COLOR_SOURCE_FILES || c.type.startsWith("Lmozilla/components/ui/colors/")) {
+            classes += c
+        }
     }""")
 start = text.index("    val novaClass = classes.firstOrNull")
 end = text.index("    // The helpers are added to NovaColors", start)
@@ -24,34 +36,37 @@ text = text[:start] + """    val withPurple = classes.filter { c -> c.methods.an
         )
 
 """ + text[end:]
+# Colors that R8 stored in packed form must follow the palette too.
+swap("""        LiteralKind.PACKED -> method.replaceInstruction(
+            literal.index,
+            BuilderInstruction51l(Opcode.CONST_WIDE, register, packed(literal.recolored)),
+        )""", """        LiteralKind.PACKED -> {
+            if (dynamicColor == null || palette == null) {
+                method.replaceInstruction(
+                    literal.index,
+                    BuilderInstruction51l(Opcode.CONST_WIDE, register, packed(literal.recolored)),
+                )
+                return
+            }
+            val key = SystemColors.dynamicKey(palette, literal.original)
+            val encoded = (key.toLong() shl 32) or (literal.recolored.toLong() and 0xFFFFFFFFL)
+            method.replaceInstruction(literal.index, BuilderInstruction51l(Opcode.CONST_WIDE, register, encoded))
+            val helper = SystemColors.packedHelper(host)
+            method.addInstructions(
+                literal.index + 1,
+                '''
+                    invoke-static/range { v$register .. v${register + 1} }, $helper
+                    move-result-wide v$register
+                '''.trimIndent(),
+            )
+        }""".replace("'" * 3, '"' * 3))
+
+# Nightly has no "AcornColors.kt" name; the color scheme call itself is unique enough.
+line = 'if (classDef.sourceFile != "AcornColors.kt") return@classDefForEach'
+assert text.count(line) == 1 or text.count(line) == 2
+text = text.replace(line, "")
+line = 'if (schemeType != null || classDef.sourceFile != "AcornColors.kt") return@classDefForEach'
+text = text.replace(line, "if (schemeType != null) return@classDefForEach")
+
 path.write_text(text)
 print("Accent patch adjusted")
-
-# Give backgrounds, menus and the address bar the accent hue instead of gray.
-path = pathlib.Path("extensions/accent/src/main/java/app/fxaccent/FxPalette.java")
-text = path.read_text()
-swap("if (seed >= 0 || style != null) {",
-     """int tint = application.getSharedPreferences("firefox_mods", 0).getInt("tint", 2);
-            if (seed >= 0 || style != null || tint > 0) {""")
-swap('Log.i(TAG, String.format("Palette %06X %s", seed, style));',
-     """tint(lightColors, seed, tint);
-                tint(darkColors, seed, tint);
-                Log.i(TAG, String.format("Palette %06X %s", seed, style));""")
-swap("    /** Whether the colors depend on the system palette",
-     """    /** Recolors the gray surfaces with the hue of the seed, keeping each tone so text stays readable. */
-    private static void tint(int[] colors, int seed, int level) {
-        if (level <= 0 || level > 3) return;
-        double hue = Hct.fromInt(seed | 0xFF000000).getHue();
-        double chroma = new double[] {0, 14, 28, 44}[level];
-        for (int i = 0; i < colors.length; i++) {
-            String name = Palette.NAMES[i];
-            if (colors[i] == 0 || name == null || name.equals("surface_disabled")) continue;
-            if (name.startsWith("neutral") || name.startsWith("surface") || name.startsWith("background")) {
-                colors[i] = Hct.from(hue, chroma, Hct.fromInt(colors[i]).getTone()).toInt();
-            }
-        }
-    }
-
-    /** Whether the colors depend on the system palette""")
-path.write_text(text)
-print("Surfaces tinted")
