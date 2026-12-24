@@ -132,6 +132,11 @@ public final class FirefoxMods {
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.setType("image/*");
                 startActivityForResult(intent, PICK);
+            } else if (option.equals("remove_wallpaper")) {
+                restore();
+                Toast.makeText(this, "Removed. Force stop Firefox, open it and pick a wallpaper again.",
+                        Toast.LENGTH_LONG).show();
+                finish();
             } else if (option.equals(SHAPE)) {
                 choose("Bar shape", SHAPES, SHAPE, 0);
             } else if (option.equals(GAP)) {
@@ -211,10 +216,36 @@ public final class FirefoxMods {
             }).start();
         }
 
+        /** Puts Firefox's own wallpaper pictures back. */
+        private void restore() {
+            SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+            File[] folders = new File(getFilesDir(), "wallpapers").listFiles(File::isDirectory);
+            if (folders == null) return;
+            // The old version overwrote every wallpaper without a backup. Delete those
+            // once, so that Firefox downloads them again when they are selected.
+            boolean repaired = prefs.getBoolean("repaired", false);
+            for (File folder : folders) {
+                for (String name : new String[] {"portrait.png", "landscape.png", "thumbnail.png"}) {
+                    File file = new File(folder, name);
+                    File backup = new File(folder, name + ".orig");
+                    if (backup.exists()) {
+                        file.delete();
+                        backup.renameTo(file);
+                    } else if (!repaired && !name.equals("thumbnail.png")) {
+                        file.delete();
+                    }
+                }
+            }
+            prefs.edit().putBoolean("repaired", true).apply();
+        }
+
+        /** Puts the picture in the selected wallpaper's place only, keeping a backup. */
         private String save(Uri uri) {
             try {
-                File[] folders = new File(getFilesDir(), "wallpapers").listFiles(File::isDirectory);
-                if (folders == null || folders.length == 0) {
+                String current = getSharedPreferences("fenix_preferences", MODE_PRIVATE)
+                        .getString("pref_key_current_wallpaper", "");
+                File folder = new File(new File(getFilesDir(), "wallpapers"), current);
+                if (current.isEmpty() || !folder.isDirectory()) {
                     return "First choose any picture wallpaper inside Firefox, then try again.";
                 }
 
@@ -235,16 +266,28 @@ public final class FirefoxMods {
                 }
                 if (bitmap == null) return "Could not read that picture.";
 
-                for (File folder : folders) {
-                    for (String name : new String[] {"portrait.png", "landscape.png"}) {
-                        try (OutputStream out = new FileOutputStream(new File(folder, name))) {
-                            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
-                        }
-                    }
-                }
+                restore();
+                // A small copy, so the wallpaper grid shows a preview of your picture.
+                float scale = Math.min(1f, 400f / Math.max(bitmap.getWidth(), bitmap.getHeight()));
+                Bitmap thumbnail = Bitmap.createScaledBitmap(bitmap,
+                        Math.max(1, Math.round(bitmap.getWidth() * scale)),
+                        Math.max(1, Math.round(bitmap.getHeight() * scale)), true);
+
+                write(folder, "portrait.png", bitmap);
+                write(folder, "landscape.png", bitmap);
+                write(folder, "thumbnail.png", thumbnail);
                 return "Saved. Force stop Firefox and open it again.";
             } catch (Exception e) {
                 return "Failed: " + e.getMessage();
+            }
+        }
+
+        private void write(File folder, String name, Bitmap bitmap) throws java.io.IOException {
+            File file = new File(folder, name);
+            File backup = new File(folder, name + ".orig");
+            if (file.exists() && !backup.exists()) file.renameTo(backup);
+            try (OutputStream out = new FileOutputStream(file)) {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
             }
         }
     }
