@@ -6,7 +6,9 @@ import app.morphe.patcher.patch.ApkFileType
 import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.document
+import app.morphe.patcher.patch.listDecodableFiles
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.resourceFile
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 
@@ -23,6 +25,91 @@ private val FIREFOX_UI = Compatibility(
         AppTarget(version = "161.0.1", isExperimental = true),
     ),
 )
+
+private val WALLPAPER_ICON = """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24"
+    android:tint="?android:attr/textColorPrimary">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M21,19V5c0,-1.1 -0.9,-2 -2,-2H5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2zM8.5,13.5l2.5,3.01L14.5,12l4.5,6H5l3.5,-4.5z" />
+</vector>
+"""
+
+private val ICONS = listOf(
+    "wallpaper" to listOf("mozac_ic_image_24"),
+    "sponsored" to listOf("mozac_ic_star_fill_24", "mozac_ic_star_24"),
+    "frecent" to listOf("mozac_ic_history_24"),
+    "frequent" to listOf("mozac_ic_history_24"),
+    "shortcut" to listOf("mozac_ic_pin_24", "mozac_ic_grid_add_24"),
+    "top_sites" to listOf("mozac_ic_pin_24"),
+    "weather" to listOf("mozac_ic_sun_24", "mozac_ic_brightness_24"),
+    "privacy" to listOf("mozac_ic_shield_24", "mozac_ic_lock_24"),
+    "tracking" to listOf("mozac_ic_shield_24"),
+    "bookmark" to listOf("mozac_ic_bookmark_tray_24", "mozac_ic_bookmark_24"),
+    "history" to listOf("mozac_ic_history_24"),
+    "recent" to listOf("mozac_ic_history_24", "mozac_ic_clock_24"),
+    "continue" to listOf("mozac_ic_tab_24"),
+    "tab" to listOf("mozac_ic_tab_24", "mozac_ic_tablet_24"),
+    "homepage" to listOf("mozac_ic_home_24"),
+    "home" to listOf("mozac_ic_home_24"),
+    "search" to listOf("mozac_ic_search_24"),
+    "password" to listOf("mozac_ic_login_24", "mozac_ic_lock_24"),
+    "login" to listOf("mozac_ic_login_24"),
+    "address" to listOf("mozac_ic_location_24"),
+    "credit" to listOf("mozac_ic_credit_card_24"),
+    "download" to listOf("mozac_ic_download_24"),
+    "notification" to listOf("mozac_ic_notification_24"),
+    "language" to listOf("mozac_ic_globe_24"),
+    "translat" to listOf("mozac_ic_translate_24"),
+    "theme" to listOf("mozac_ic_appearance_24", "mozac_ic_night_mode_fill_24"),
+    "toolbar" to listOf("mozac_ic_tool_24", "mozac_ic_appearance_24"),
+    "accessib" to listOf("mozac_ic_accessibility_24"),
+    "site_perm" to listOf("mozac_ic_permission_24", "mozac_ic_settings_24"),
+    "permission" to listOf("mozac_ic_settings_24"),
+    "data" to listOf("mozac_ic_data_clearing_24", "mozac_ic_delete_24"),
+    "delete" to listOf("mozac_ic_delete_24"),
+    "clear" to listOf("mozac_ic_delete_24"),
+    "private" to listOf("mozac_ic_private_mode_24"),
+    "sync" to listOf("mozac_ic_sync_24"),
+    "account" to listOf("mozac_ic_avatar_circle_24", "mozac_ic_account_24"),
+    "https" to listOf("mozac_ic_lock_24"),
+    "dns" to listOf("mozac_ic_lock_24", "mozac_ic_globe_24"),
+    "cookie" to listOf("mozac_ic_cookies_24", "mozac_ic_shield_24"),
+    "extension" to listOf("mozac_ic_extension_24"),
+    "addon" to listOf("mozac_ic_extension_24"),
+    "about" to listOf("mozac_ic_information_24"),
+    "help" to listOf("mozac_ic_help_24"),
+    "debug" to listOf("mozac_ic_bug_24"),
+    "rate" to listOf("mozac_ic_star_24"),
+    "share" to listOf("mozac_ic_share_android_24", "mozac_ic_share_24"),
+    "link" to listOf("mozac_ic_link_24"),
+    "camera" to listOf("mozac_ic_camera_24"),
+    "microphone" to listOf("mozac_ic_microphone_24"),
+    "location" to listOf("mozac_ic_location_24"),
+    "autoplay" to listOf("mozac_ic_play_24"),
+    "voice" to listOf("mozac_ic_microphone_24"),
+    "clipboard" to listOf("mozac_ic_clipboard_24"),
+    "suggest" to listOf("mozac_ic_search_24"),
+    "shape" to listOf("mozac_ic_appearance_24"),
+    "width" to listOf("mozac_ic_appearance_24"),
+    "height" to listOf("mozac_ic_appearance_24"),
+    "style" to listOf("mozac_ic_appearance_24"),
+    "transparency" to listOf("mozac_ic_appearance_24"),
+    "corner" to listOf("mozac_ic_appearance_24"),
+    "scroll" to listOf("mozac_ic_tool_24", "mozac_ic_appearance_24"),
+    "gap" to listOf("mozac_ic_appearance_24"),
+)
+
+private val DEFAULT_ICON = """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24"
+    android:tint="?android:attr/textColorPrimary">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M3,17v2h6v-2H3zM3,5v2h10V5H3zM13,21v-2h8v-2h-8v-2h-2v6h2zM7,9v2H3v2h4v2h2V9H7zM21,13v-2H11v2h10zM15,9h2V7h4V5h-4V3h-2v6z" />
+</vector>
+"""
 
 private object HomeActivityOnCreate : Fingerprint(
     definingClass = "Lorg/mozilla/fenix/HomeActivity;",
@@ -61,7 +148,6 @@ val pillAndWallpaperPatch = patch(
             val category = xml.createElement("androidx.preference.PreferenceCategory").apply {
                 setAttribute("android:title", "Floating navigation bar")
                 setAttribute("android:layout", "@layout/preference_cat_style")
-                setAttribute("app:iconSpaceReserved", "false")
             }
             category.addRow(xml, "shape", "Shape", "Pill, rounded, soft square or off")
             category.addRow(xml, "width", "Width", "How wide the floating bar is")
@@ -75,24 +161,53 @@ val pillAndWallpaperPatch = patch(
             xml.documentElement.appendChild(category)
         }
 
+        // Icon of the wallpaper row.
+        resourceFile("res/drawable/fxmods_ic_wallpaper.xml", false).apply {
+            parentFile!!.mkdirs()
+            writeText(WALLPAPER_ICON)
+        }
+
         // Wallpaper, in Settings > Homepage.
         document("res/xml/home_preferences.xml").use { xml ->
             val root = xml.documentElement
-            val row = root.addRow(
-                xml,
-                "wallpaper",
-                "Your own wallpaper",
-                "Choose a picture wallpaper first, then pick your image",
-            )
-            val remove = root.addRow(
-                xml,
-                "remove_wallpaper",
-                "Remove your wallpaper",
-                "Bring back Firefox's own pictures",
-            )
-            // Put them first, next to Firefox's wallpapers.
-            root.insertBefore(row, root.firstChild)
-            root.insertBefore(remove, row.nextSibling)
+            val row = root.addRow(xml, "wallpaper", "Your photo", "Use your own picture as wallpaper")
+            row.setAttribute("android:icon", "@drawable/fxmods_ic_wallpaper")
+            // Put it right after Firefox's own Wallpapers row.
+            val all = root.getElementsByTagName("*")
+            val wallpapers = (0 until all.length).map { all.item(it) as Element }
+                .firstOrNull { "pref_key_wallpapers" in it.getAttribute("android:key") }
+            if (wallpapers == null) {
+                root.insertBefore(row, root.firstChild)
+            } else {
+                wallpapers.parentNode.insertBefore(row, wallpapers.nextSibling)
+            }
+        }
+
+        // An icon on every settings row that has none, so all titles line up.
+        val files = listDecodableFiles("res/**")
+        val drawables = files.filter { it.startsWith("res/drawable") }
+            .map { it.substringAfterLast('/').substringBefore('.') }
+            .toSet()
+        resourceFile("res/drawable/fxmods_ic_default.xml", false).writeText(DEFAULT_ICON)
+
+        files.filter { it.startsWith("res/xml") && it.endsWith("preferences.xml") }.forEach { path ->
+            document(path).use { xml ->
+                val all = xml.documentElement.getElementsByTagName("*")
+                for (i in 0 until all.length) {
+                    val row = all.item(i) as Element
+                    if (row.tagName.endsWith("PreferenceCategory") || row.tagName.endsWith("PreferenceScreen")) continue
+                    if (!row.hasAttribute("android:title") && !row.hasAttribute("android:key")) continue
+                    if (row.hasAttribute("android:icon") || row.hasAttribute("app:icon")) continue
+                    row.removeAttribute("app:iconSpaceReserved")
+                    row.removeAttribute("android:iconSpaceReserved")
+                    val text = (row.getAttribute("android:key") + " " + row.getAttribute("android:title")).lowercase()
+                    val icon = ICONS.filter { (word, _) -> word in text }
+                        .flatMap { it.second }
+                        .firstOrNull { it in drawables }
+                        ?: "fxmods_ic_default"
+                    row.setAttribute("android:icon", "@drawable/$icon")
+                }
+            }
         }
     }
 }
