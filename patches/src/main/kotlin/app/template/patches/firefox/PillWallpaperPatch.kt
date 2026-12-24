@@ -158,7 +158,6 @@ val pillAndWallpaperPatch = patch(
             category.addRow(xml, "scroll", "When scrolling", "Keep, hide, or keep a curved status bar")
             category.addRow(xml, "style", "Style", "Solid, tinted or glass look")
             category.addRow(xml, "transparency", "Transparency", "Fade the bar while browsing")
-            category.addRow(xml, "weather_city", "Weather city", "City for the home screen weather pill")
             xml.documentElement.appendChild(category)
         }
 
