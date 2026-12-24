@@ -138,7 +138,7 @@ public final class FirefoxMods {
                         Toast.LENGTH_LONG).show();
                 finish();
             } else if (option.equals(SHAPE)) {
-                choose("Bar shape", SHAPES, SHAPE, 0);
+                chooseShape();
             } else if (option.equals(GAP)) {
                 choose("Side gaps", GAPS, GAP, 1);
             } else if (option.equals(STYLE)) {
@@ -166,6 +166,47 @@ public final class FirefoxMods {
                         d.dismiss();
                     })
                     .show();
+        }
+
+        /** Each shape is drawn as a small bar, so you see it before choosing. */
+        private void chooseShape() {
+            SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+            AlertDialog.Builder builder = dialog("Bar shape");
+            float dp = getResources().getDisplayMetrics().density;
+            int pad = (int) (24 * dp);
+            LinearLayout list = new LinearLayout(builder.getContext());
+            list.setOrientation(LinearLayout.VERTICAL);
+            list.setPadding(pad, pad / 2, pad, pad / 2);
+            final AlertDialog dialog = builder.setView(list).create();
+            int selected = prefs.getInt(SHAPE, 0);
+            for (int i = 0; i < SHAPES.length; i++) {
+                final int which = i;
+                TextView name = new TextView(builder.getContext());
+                name.setText((i == selected ? "\u2713 " : "") + SHAPES[i]);
+                name.setPadding(0, (int) (8 * dp), 0, (int) (4 * dp));
+
+                TextView preview = new TextView(builder.getContext());
+                preview.setText("\u2039      \u203A      +      \u25A2      \u22EE");
+                preview.setTextColor(0xFFFFFFFF);
+                preview.setTextSize(18);
+                preview.setGravity(android.view.Gravity.CENTER);
+                GradientDrawable shape = new GradientDrawable();
+                shape.setColor(0xFF52525E);
+                shape.setCornerRadius(CORNERS_DP[i] * dp);
+                preview.setBackground(shape);
+
+                View.OnClickListener pick = v -> {
+                    prefs.edit().putInt(SHAPE, which).apply();
+                    dialog.dismiss();
+                };
+                name.setOnClickListener(pick);
+                preview.setOnClickListener(pick);
+                list.addView(name);
+                list.addView(preview, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, (int) (48 * dp)));
+            }
+            dialog.setOnDismissListener(d -> finish());
+            dialog.show();
         }
 
         private void slide() {
