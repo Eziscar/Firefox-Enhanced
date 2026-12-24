@@ -72,7 +72,7 @@ public final class FirefoxMods {
 
     private static final String[] SHAPES = {"Pill", "Rounded", "Soft square", "Off (normal Firefox bar)"};
     private static final int[] CORNERS_DP = {40, 20, 10, 0};
-    private static final String[] STYLES = {"Solid", "Tinted (wallpaper color)", "Glass look"};
+    private static final String[] STYLES = {"Solid", "Tinted (wallpaper color)", "Glass (blur)"};
 
     /** The settings each bar was last drawn with. */
     private static final WeakHashMap<View, String> APPLIED = new WeakHashMap<>();
@@ -92,7 +92,7 @@ public final class FirefoxMods {
                 if (field.getType() == String.class) url = (String) field.get(request);
                 if (field.getType() == List.class) resources = (List<?>) field.get(request);
             }
-            if (url == null || resources == null || !resources.isEmpty()) return request;
+            if (url == null || resources == null) return request;
             Uri uri = Uri.parse(url.contains("://") ? url : "https://" + url);
             String scheme = uri.getScheme();
             if (!("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
@@ -107,18 +107,30 @@ public final class FirefoxMods {
             create.setAccessible(true);
             Class<?> types = create.getParameterTypes()[1];
 
+            // GitHub's own icons are dark, which disappears on a dark tile.
+            // This is GitHub's logo on a white square.
+            boolean github = "github.com".equalsIgnoreCase(uri.getHost());
+            boolean empty = resources.isEmpty();
+            // Keep the site's icons, and also try the large one so small favicons aren't stretched.
             List<Object> found = new ArrayList<>();
+            if (!github) found.addAll(resources);
             String[][] files = {
                     {"APPLE_TOUCH_ICON", "/apple-touch-icon.png"},
                     {"APPLE_TOUCH_ICON", "/apple-touch-icon-precomposed.png"},
                     {"FAVICON", "/favicon.ico"}};
+            if (github) {
+                files = new String[][] {
+                        {"APPLE_TOUCH_ICON", "https://avatars.githubusercontent.com/u/9919?s=256"}};
+            }
             for (String[] file : files) {
+                // With icons already listed, favicon.ico adds nothing sharper.
+                if (!github && !empty && file[0].equals("FAVICON")) continue;
                 for (Field field : types.getDeclaredFields()) {
                     if (field.getType() != types || !Modifier.isStatic(field.getModifiers())) continue;
                     field.setAccessible(true);
                     Object type = field.get(null);
                     if (((Enum<?>) type).name().equals(file[0])) {
-                        found.add(create.newInstance(site + file[1], type,
+                        found.add(create.newInstance(github ? file[1] : site + file[1], type,
                                 Collections.emptyList(), null, false));
                     }
                 }
@@ -153,6 +165,7 @@ public final class FirefoxMods {
             View root = activity.getWindow().getDecorView();
             root.getViewTreeObserver().addOnPreDrawListener(() -> {
                 cards(activity, root);
+                Weather.update(activity, root);
                 style(activity, root);
                 return true;
             });
@@ -184,18 +197,32 @@ public final class FirefoxMods {
         float dp = activity.getResources().getDisplayMetrics().density;
         boolean night = (activity.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        int color = themed(activity, night ? android.R.color.system_neutral1_800
-                : android.R.color.system_neutral1_50, night ? 0xFF2B2A33 : 0xFFF0EFF5);
+        int color = themed(activity, night ? android.R.color.system_accent2_800
+                : android.R.color.system_accent2_50, night ? 0xFF262A38 : 0xFFEEF0FA);
+        int accent = themed(activity, night ? android.R.color.system_accent1_200
+                : android.R.color.system_accent1_600, night ? 0xFFB6C4FF : 0xFF4355B9);
 
         for (int i = 0; i < rows.length; i++) {
             View row = rows[i];
+            View icon = row.findViewById(android.R.id.icon);
+            if (icon instanceof android.widget.ImageView
+                    && (((android.widget.ImageView) icon).getImageTintList() == null
+                    || ((android.widget.ImageView) icon).getImageTintList().getDefaultColor() != accent)) {
+                ((android.widget.ImageView) icon).setImageTintList(ColorStateList.valueOf(accent));
+            }
+            View title = row.findViewById(android.R.id.title);
+            if (!row.isClickable() && title instanceof android.widget.TextView
+                    && ((android.widget.TextView) title).getCurrentTextColor() != accent) {
+                ((android.widget.TextView) title).setTextColor(accent);
+                ((android.widget.TextView) title).setTypeface(null, android.graphics.Typeface.BOLD);
+            }
             // Section headings are the only rows that can't be tapped. Disabled rows still can.
             if (!row.isClickable() || !(row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) {
                 continue;
             }
             boolean first = i == 0 || !rows[i - 1].isClickable();
             boolean last = i == rows.length - 1 || !rows[i + 1].isClickable();
-            float big = 24 * dp, small = 4 * dp;
+            float big = 20 * dp, small = 8 * dp;
             float t = first ? big : small, b = last ? big : small;
             String wanted = t + "," + b + "," + color;
             Drawable old = CARDS.get(row);
@@ -214,7 +241,7 @@ public final class FirefoxMods {
                 CARDS.put(row, ripple);
             }
             ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) row.getLayoutParams();
-            int side = (int) (12 * dp), gap = (int) (2 * dp);
+            int side = (int) (16 * dp), gap = (int) (4 * dp);
             if (margins.leftMargin != side || margins.bottomMargin != gap) {
                 margins.leftMargin = margins.rightMargin = side;
                 margins.bottomMargin = gap;
@@ -250,9 +277,11 @@ public final class FirefoxMods {
         int width = prefs.getInt(WIDTH, 92);
         int extra = prefs.getInt(HEIGHT, 0);
         int gap = prefs.getInt(GAP, 8);
-        int look = prefs.getInt(STYLE, 1);
+        int look = prefs.getInt(STYLE, 2);
         int transparency = prefs.getInt(TRANSPARENCY, 0);
         int parent = ((View) bar.getParent()).getWidth();
+
+        Glass.set(activity, bar, look == 2, surface(activity));
 
         String wanted = shape + "," + width + "," + extra + "," + gap + "," + look + ","
                 + transparency + "," + parent;
@@ -372,6 +401,7 @@ public final class FirefoxMods {
             wedges.update(0, 0, 0, 0, false, 0, 0);
             return;
         }
+        Glass.set(activity, bar, prefs.getInt(STYLE, 2) == 2, surface(activity));
         float radius = prefs.getInt(CORNERS, 24) * activity.getResources().getDisplayMetrics().density;
         boolean curved = prefs.getInt(CORNER_STYLE, 1) == 1;
         int mode = prefs.getInt(SCROLL, 2);
@@ -504,7 +534,7 @@ public final class FirefoxMods {
             paint.setColor(surface(getContext()));
             paint.setAlpha(255 - prefs.getInt(TRANSPARENCY, 0) * 255 / 100);
             canvas.drawRoundRect(bar, round, round, paint);
-            int look = prefs.getInt(STYLE, 1);
+            int look = prefs.getInt(STYLE, 2);
             if (floating && look > 0) {
                 paint.setColor(look == 1 ? 0x228AB4F8 : 0x24FFFFFF);
                 canvas.drawRoundRect(bar, round, round, paint);
@@ -551,6 +581,9 @@ public final class FirefoxMods {
             } else if (option.equals("wallpaper")) {
                 // After a rotation, the picker is still open and will return here.
                 if (state == null || !state.getBoolean("picking")) sheet();
+            } else if (option.equals("weather_city")) {
+                if (state == null) Weather.choose(this);
+                else finish();
             } else {
                 edit(option);
             }
