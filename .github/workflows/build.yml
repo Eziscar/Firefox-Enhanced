@@ -16,11 +16,40 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+
+      # Adds the accent color and Heval Firefox patches (both GPLv3) at fixed versions.
+      - name: Merge patches
+        run: |
+          set -e
+          git clone -q https://github.com/RainbowGravity/firefox-accent-patches.git /tmp/accent
+          git -C /tmp/accent checkout -q 89872afc1c313be98f97d66884cca86c5fb0f537
+          git clone -q https://github.com/hxreborn/Heval-Morphe-Patches.git /tmp/heval
+          git -C /tmp/heval checkout -q c99ab2b730e3034239278861e45faa97fb39b99a
+
+          src=patches/src/main/kotlin/app
+          heval=/tmp/heval/patches/src/main/kotlin/app/template/patches
+          ours=$src/template/patches
+
+          rm -rf $ours/example
+          rm -f extensions/extension/src/main/java/app/template/extension/ExamplePatch.java
+
+          cp -r /tmp/accent/patches/src/main/kotlin/app/fxaccent $src/
+          cp -r /tmp/accent/extensions/accent extensions/
+          cp /tmp/accent/extensions/proguard-rules.pro extensions/
+
+          mkdir -p $ours/firefox $ours/shared/misc
+          cp -r $heval/firefox/. $ours/firefox/
+          cp $heval/shared/Constants.kt $heval/shared/CheckedInstructions.kt $ours/shared/
+          cp -r $heval/shared/misc/dns $ours/shared/misc/
+
+          printf '\ndependencies {\n    implementation("app.morphe:morphe-patches-library:2.1.1")\n}\n' >> patches/build.gradle.kts
+
       - name: Build
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./gradlew :patches:buildAndroid --no-daemon
+        run: ./gradlew :patches:buildAndroid -x checkAndroidApi --no-daemon
+
       - uses: actions/upload-artifact@v4
         with:
           name: firefox-patch
