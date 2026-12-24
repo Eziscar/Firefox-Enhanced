@@ -4,7 +4,9 @@ import app.morphe.patcher.patch.ApkFileType
 import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.listDecodableFiles
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.resourceFile
 
 private val NIGHTLY = Compatibility(
     name = "Firefox Nightly",
@@ -29,19 +31,18 @@ val brandingPatch = patch(
     compatibleWith(NIGHTLY)
 
     execute {
-        val res = get("res")
-        val folders = res.listFiles()!!.filter { it.isDirectory }
+        val files = listDecodableFiles("res/**")
 
         // Name, in every language.
-        folders.filter { it.name.startsWith("values") }.forEach { folder ->
-            folder.listFiles()!!.filter { it.name.contains("string") }.forEach { file ->
+        files.filter { it.startsWith("res/values") && it.substringAfterLast('/').contains("string") }
+            .forEach { path ->
+                val file = resourceFile(path)
                 val text = file.readText()
                 if ("Firefox Nightly" in text) file.writeText(text.replace("Firefox Nightly", "Firefox"))
             }
-        }
 
         // Icon background.
-        val colors = res.resolve("values/colors.xml")
+        val colors = resourceFile("res/values/colors.xml")
         colors.writeText(
             colors.readText().replace(
                 Regex("(<color name=\"ic_launcher_background\">)[^<]*(</color>)"),
@@ -55,17 +56,18 @@ val brandingPatch = patch(
             val folder = path.substringBefore('/')
             val name = path.substringAfter('/')
             if (folder == "color") {
-                res.resolve("color").mkdirs()
-                res.resolve(path).writeBytes(brandFile(path))
+                val added = resourceFile("res/$path", false)
+                added.parentFile!!.mkdirs()
+                added.writeBytes(brandFile(path))
                 return@forEach
             }
             // The decoded app may add a version ending to folder names, such as -v4.
-            folders.filter { it.name == folder || it.name.startsWith("$folder-v") }.forEach { target ->
-                val old = target.resolve(name)
-                if (old.exists()) {
-                    old.writeBytes(brandFile(path))
-                    replaced++
-                }
+            files.filter {
+                val target = it.removePrefix("res/").substringBefore('/')
+                (target == folder || target.startsWith("$folder-v")) && it.substringAfterLast('/') == name
+            }.forEach { target ->
+                resourceFile(target).writeBytes(brandFile(path))
+                replaced++
             }
         }
         if (replaced == 0) throw PatchException("No Nightly icons found to replace.")
