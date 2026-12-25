@@ -55,7 +55,7 @@ val freshStartPatch = patch(
             row.setAttribute("android:title", "New tab, close previous tabs")
             row.setAttribute("android:summary", "On every fresh start. Overrides the choices above.")
             row.setAttribute("android:defaultValue", "false")
-            row.setAttribute("app:iconSpaceReserved", "true")
+            row.setAppAttribute("iconSpaceReserved", "true")
             last.parentNode.appendChild(row)
         }
     }
