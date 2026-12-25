@@ -286,6 +286,81 @@ val pillAndWallpaperPatch = patch(
             }
         }
 
+        // All headings start at the left edge, on every settings page.
+        listDecodableFiles("res/**")
+            .filter { it.startsWith("res/xml") && it.endsWith("preferences.xml") }
+            .forEach { path ->
+                document(path).use { xml ->
+                    val all = xml.documentElement.getElementsByTagName("*")
+                    (0 until all.length).map { all.item(it) as Element }
+                        .filter { it.tagName.endsWith("PreferenceCategory") }
+                        .forEach {
+                            it.removeAttribute("android:iconSpaceReserved")
+                            it.setAttribute("app:iconSpaceReserved", "false")
+                        }
+                }
+            }
+
+        // Each category shows its main rows, then "More" (built into AndroidX Preference).
+        document("res/xml/preferences.xml").use { xml ->
+            val all = xml.documentElement.getElementsByTagName("*")
+            val rows = (0 until all.length).map { all.item(it) as Element }
+            fun key(row: Element) = row.getAttribute("android:key").substringAfterLast('/')
+            val first = listOf(
+                "pref_key_private_browsing", "pref_key_site_permissions", "pref_key_notifications",
+                "pref_key_addons", "pref_key_downloads", "pref_key_rate", "pref_key_about",
+            )
+            val last = listOf("pref_key_install_local_addon", "pref_key_override_amo_collection")
+            rows.filter { it.tagName.endsWith("PreferenceCategory") }.forEachIndexed { index, group ->
+                val children = (0 until group.childNodes.length)
+                    .mapNotNull { group.childNodes.item(it) as? Element }
+                children.sortedBy {
+                    when {
+                        key(it) in first -> first.indexOf(key(it))
+                        key(it) in last -> 200
+                        else -> 100
+                    }
+                }.forEach { group.appendChild(it) }
+                val keys = children.map(::key)
+                if ("pref_key_account" in keys) return@forEachIndexed
+                val shown = if ("pref_key_addons" in keys || "pref_key_about" in keys) 2 else 3
+                if (!group.hasAttribute("android:key")) group.setAttribute("android:key", "fxmods_group_$index")
+                group.setAttribute("app:initialExpandedChildrenCount", shown.toString())
+            }
+        }
+
+        // The "More" row: three dots, the word More, and no list of hidden titles.
+        val resources = listDecodableFiles("res/**")
+        val arrows = resources.filter {
+            it.startsWith("res/drawable") && it.endsWith("/ic_arrow_down_24dp.xml")
+        }
+        if (arrows.isEmpty()) throw PatchException("Expand button icon not found.")
+        arrows.forEach {
+            resourceFile(it).writeText(
+                """<vector xmlns:android="http://schemas.android.com/apk/res/android" """ +
+                    """android:width="24dp" android:height="24dp" android:viewportWidth="24" """ +
+                    """android:viewportHeight="24" android:tint="?android:attr/textColorPrimary">""" +
+                    """<path android:fillColor="#FFFFFFFF" android:pathData="M6,10a2,2 0,1 0,0.01 0z""" +
+                    """M12,10a2,2 0,1 0,0.01 0zM18,10a2,2 0,1 0,0.01 0z"/></vector>""",
+            )
+        }
+        resources.filter { it.startsWith("res/values") && it.endsWith("/strings.xml") }.forEach { path ->
+            document(path).use { xml ->
+                val strings = xml.getElementsByTagName("string")
+                (0 until strings.length).map { strings.item(it) as Element }
+                    .filter { it.getAttribute("name") == "expand_button_title" }
+                    .forEach { it.textContent = "More" }
+            }
+        }
+        resources.filter { it.startsWith("res/layout") && it.endsWith("/expand_button.xml") }.forEach { path ->
+            document(path).use { xml ->
+                val views = xml.getElementsByTagName("*")
+                (0 until views.length).map { views.item(it) as Element }
+                    .filter { it.getAttribute("android:id").endsWith("/summary") }
+                    .forEach { it.setAttribute("android:layout_height", "0dp") }
+            }
+        }
+
         // Icon of the wallpaper row.
         resourceFile("res/drawable/fxmods_ic_wallpaper.xml", false).apply {
             parentFile!!.mkdirs()
@@ -300,7 +375,7 @@ val pillAndWallpaperPatch = patch(
             val built = (0 until root.getElementsByTagName("*").length)
                 .map { root.getElementsByTagName("*").item(it) as Element }
                 .firstOrNull { it.getAttribute("android:key").endsWith("/pref_key_show_homepage_weather_widget") }
-            val menu = root.addRow(xml, "weather_pill", "Weather pill", "Pill, position, shape and city")
+            val menu = root.addRow(xml, "weather_pill", "Widgets", "Weather, size, shape and position")
             if (built != null) {
                 built.setAttribute("android:layout", "@layout/fxmods_hidden")
                 built.parentNode.insertBefore(menu, built)
