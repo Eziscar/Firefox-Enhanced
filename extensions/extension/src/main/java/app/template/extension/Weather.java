@@ -1,7 +1,12 @@
 package app.template.extension;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.res.Configuration;
+import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
+import android.view.inputmethod.EditorInfo;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.drawable.GradientDrawable;
@@ -33,7 +38,11 @@ final class Weather {
         int id = activity.getResources().getIdentifier("homepageView", "id", activity.getPackageName());
         View home = id == 0 ? null : root.findViewById(id);
         TextView pill = content.findViewWithTag(TAG);
-        if (home == null || !home.isShown()) {
+        SharedPreferences app = activity.getSharedPreferences("fenix_preferences", Activity.MODE_PRIVATE);
+        boolean enabled = app.contains("fxmods_weather") ? app.getBoolean("fxmods_weather", true)
+                : activity.getSharedPreferences(activity.getPackageName() + "_preferences",
+                        Activity.MODE_PRIVATE).getBoolean("fxmods_weather", true);
+        if (!enabled || home == null || !home.isShown() || !root.hasWindowFocus() || typing(root)) {
             if (pill != null && pill.getVisibility() != View.GONE) pill.setVisibility(View.GONE);
             return;
         }
@@ -50,8 +59,11 @@ final class Weather {
             pill.setBackground(back);
             pill.setOnClickListener(v -> activity.startActivity(new Intent("weather_city")
                     .setClassName(activity, FirefoxMods.OptionActivity.class.getName())));
-            content.addView(pill, new FrameLayout.LayoutParams(-2, -2,
-                    Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+            // Same height and edge distance as Firefox's private browsing button.
+            pill.setGravity(Gravity.CENTER);
+            pill.setPadding((int) (16 * dp), 0, (int) (16 * dp), 0);
+            content.addView(pill, new FrameLayout.LayoutParams(-2, (int) (48 * dp),
+                    Gravity.TOP | Gravity.LEFT));
         }
         if (pill.getVisibility() != View.VISIBLE) pill.setVisibility(View.VISIBLE);
 
@@ -67,7 +79,9 @@ final class Weather {
             bar.getLocationInWindow(at);
             if (at[1] < root.getHeight() / 3) top = Math.max(top, at[1] + bar.getHeight());
         }
-        float y = Math.max(0, top - base[1]) + 8 * dp;
+        home.getLocationInWindow(at);
+        float y = Math.max(at[1], top) - base[1] + 8 * dp;
+        pill.setTranslationX(at[0] - base[0] + 8 * dp);
         if (pill.getTranslationY() != y) pill.setTranslationY(y);
 
         SharedPreferences prefs = prefs(activity);
@@ -116,29 +130,105 @@ final class Weather {
         }).start();
     }
 
-    /** Type a city, then choose from the matches. */
-    static void choose(Activity activity) {
-        EditText input = new EditText(activity);
-        input.setHint("City name, for example Dhaka");
-        input.setSingleLine();
-        final boolean[] searching = {false};
-        AlertDialog dialog = new AlertDialog.Builder(activity,
-                android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Weather city")
-                .setView(input)
-                .setPositiveButton("Search", (d, w) -> {
-                    searching[0] = true;
-                    search(activity, input.getText().toString().trim());
-                })
-                .setNegativeButton("Cancel", null)
-                .create();
-        dialog.setOnDismissListener(d -> {
-            if (!searching[0]) activity.finish();
-        });
-        dialog.show();
+    private static boolean typing(View root) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsets insets = root.getRootWindowInsets();
+            return insets != null && insets.isVisible(WindowInsets.Type.ime());
+        }
+        Rect frame = new Rect();
+        root.getWindowVisibleDisplayFrame(frame);
+        return root.getHeight() - frame.bottom > root.getHeight() / 5;
     }
 
-    private static void search(Activity activity, String name) {
+    private static GradientDrawable round(int color, float radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(radius);
+        return shape;
+    }
+
+    /** A bottom sheet in Firefox's style: type a city, then tap a match. */
+    static void choose(Activity activity) {
+        float dp = activity.getResources().getDisplayMetrics().density;
+        boolean night = (activity.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        int surface = night ? 0xFF1F1F24 : 0xFFFBFBFE;
+        int card = night ? 0xFF2F2F35 : 0xFFF0EFF5;
+        int text = night ? 0xFFFBFBFE : 0xFF15141A;
+        int accent = Build.VERSION.SDK_INT >= 31 ? activity.getColor(night
+                ? android.R.color.system_accent1_200 : android.R.color.system_accent1_600)
+                : night ? 0xFFB6C4FF : 0xFF4355B9;
+
+        LinearLayout sheet = new LinearLayout(activity);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * dp);
+        sheet.setPadding(pad, pad, pad, pad);
+        GradientDrawable back = round(surface, 0);
+        float r = 28 * dp;
+        back.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+        sheet.setBackground(back);
+
+        TextView title = new TextView(activity);
+        title.setText("Weather city");
+        title.setTextColor(text);
+        title.setTextSize(20);
+        sheet.addView(title);
+
+        EditText input = new EditText(activity);
+        input.setHint("Search city, then press enter");
+        input.setSingleLine();
+        input.setTextColor(text);
+        input.setHintTextColor((text & 0x00FFFFFF) | 0x80000000);
+        input.setTextSize(16);
+        input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        input.setBackground(round(card, 28 * dp));
+        input.setPadding(pad, 0, pad, 0);
+        LinearLayout.LayoutParams field = new LinearLayout.LayoutParams(-1, (int) (56 * dp));
+        field.topMargin = field.bottomMargin = (int) (16 * dp);
+        sheet.addView(input, field);
+
+        LinearLayout list = new LinearLayout(activity);
+        list.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(list);
+        sheet.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        Dialog dialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        dialog.setContentView(sheet);
+        dialog.setOnDismissListener(d -> activity.finish());
+        input.setOnEditorActionListener((view, action, event) -> {
+            String name = input.getText().toString().trim();
+            if (!name.isEmpty()) search(activity, dialog, list, name, text, card, accent);
+            return true;
+        });
+        dialog.show();
+        Window window = dialog.getWindow();
+        window.setBackgroundDrawable(new ColorDrawable(0));
+        window.getDecorView().setPadding(0, 0, 0, 0);
+        window.setGravity(Gravity.BOTTOM);
+        window.setLayout(-1, (int) (activity.getResources().getDisplayMetrics().heightPixels * 0.6f));
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        input.requestFocus();
+    }
+
+    private static TextView row(Activity activity, LinearLayout list, String label, int color, int card) {
+        float dp = activity.getResources().getDisplayMetrics().density;
+        TextView row = new TextView(activity);
+        row.setText(label);
+        row.setTextColor(color);
+        row.setTextSize(16);
+        row.setPadding((int) (20 * dp), (int) (16 * dp), (int) (20 * dp), (int) (16 * dp));
+        row.setBackground(round(card, 16 * dp));
+        LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(-1, -2);
+        place.bottomMargin = (int) (4 * dp);
+        list.addView(row, place);
+        return row;
+    }
+
+    private static void search(Activity activity, Dialog dialog, LinearLayout list, String name,
+            int text, int card, int accent) {
+        list.removeAllViews();
+        row(activity, list, "Searching…", accent, card);
         new Thread(() -> {
             JSONArray found = null;
             try {
@@ -149,30 +239,24 @@ final class Weather {
             }
             JSONArray results = found;
             MAIN.post(() -> {
-                if (activity.isFinishing() || activity.isDestroyed()) return;
+                if (!dialog.isShowing()) return;
+                list.removeAllViews();
                 if (results == null || results.length() == 0) {
-                    Toast.makeText(activity, "No city found. Check the name and your connection.",
-                            Toast.LENGTH_LONG).show();
-                    activity.finish();
+                    row(activity, list, "No city found. Check the name and your connection.", text, card);
                     return;
                 }
-                String[] names = new String[results.length()];
-                for (int i = 0; i < names.length; i++) {
+                for (int i = 0; i < results.length(); i++) {
                     JSONObject r = results.optJSONObject(i);
-                    names[i] = r.optString("name") + ", " + r.optString("admin1") + ", "
+                    String label = r.optString("name") + "\n" + r.optString("admin1") + ", "
                             + r.optString("country");
+                    row(activity, list, label, text, card).setOnClickListener(v -> {
+                        prefs(activity).edit().clear()
+                                .putString("lat", r.optString("latitude"))
+                                .putString("lon", r.optString("longitude")).apply();
+                        asked = 0;
+                        dialog.dismiss();
+                    });
                 }
-                new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                        .setTitle("Choose city")
-                        .setItems(names, (d, which) -> {
-                            JSONObject r = results.optJSONObject(which);
-                            prefs(activity).edit().clear()
-                                    .putString("lat", r.optString("latitude"))
-                                    .putString("lon", r.optString("longitude")).apply();
-                            asked = 0;
-                        })
-                        .setOnDismissListener(d -> activity.finish())
-                        .show();
             });
         }).start();
     }

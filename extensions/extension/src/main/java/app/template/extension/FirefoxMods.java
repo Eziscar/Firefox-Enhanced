@@ -63,7 +63,6 @@ public final class FirefoxMods {
     private static final String SHAPE = "shape";
     private static final String GAP = "bottom_gap";
     private static final String STYLE = "style";
-    private static final String TRANSPARENCY = "transparency";
     private static final String WIDTH = "width";
     private static final String HEIGHT = "height";
     private static final String CORNERS = "corners";
@@ -72,7 +71,7 @@ public final class FirefoxMods {
 
     private static final String[] SHAPES = {"Pill", "Rounded", "Soft square", "Off (normal Firefox bar)"};
     private static final int[] CORNERS_DP = {40, 20, 10, 0};
-    private static final String[] STYLES = {"Solid", "Tinted (wallpaper color)", "Glass (blur)"};
+    private static final String[] STYLES = {"Solid", "Tinted (wallpaper color)"};
 
     /** The settings each bar was last drawn with. */
     private static final WeakHashMap<View, String> APPLIED = new WeakHashMap<>();
@@ -162,12 +161,20 @@ public final class FirefoxMods {
                     .putBoolean("pref_key_enable_contile", false)
                     .apply();
 
+            SharedPreferences mine = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
+            // The glass style and transparency are gone.
+            if (mine.getInt(STYLE, 0) > 1) mine.edit().remove(STYLE).apply();
+            mine.edit().remove("transparency").apply();
+
             View root = activity.getWindow().getDecorView();
+            // Redraw on focus changes, so the weather pill hides behind search and dialogs.
+            root.getViewTreeObserver().addOnWindowFocusChangeListener(focus -> root.invalidate());
             root.getViewTreeObserver().addOnPreDrawListener(() -> {
-                cards(activity, root);
+                boolean moved = cards(activity, root);
                 Weather.update(activity, root);
                 style(activity, root);
-                return true;
+                // Skip a frame with full-width rows, so they never visibly jump into place.
+                return !moved;
             });
         });
     }
@@ -183,12 +190,8 @@ public final class FirefoxMods {
     private static final WeakHashMap<View, Drawable> CARDS = new WeakHashMap<>();
     private static final WeakHashMap<View, String> CARD_STATE = new WeakHashMap<>();
 
-    /** Groups settings rows into rounded cards, like Google's apps. */
-    private static void cards(Activity activity, View root) {
-        View found = find(activity, root, "recycler_view");
-        if (!(found instanceof ViewGroup) || !(found.getParent() instanceof View)
-                || ((View) found.getParent()).getId() != android.R.id.list_container) return;
-        ViewGroup list = (ViewGroup) found;
+    private static boolean card(Activity activity, ViewGroup list) {
+        boolean moved = false;
         // Child order can differ from screen order while the list recycles rows.
         View[] rows = new View[list.getChildCount()];
         for (int i = 0; i < rows.length; i++) rows[i] = list.getChildAt(i);
@@ -197,32 +200,18 @@ public final class FirefoxMods {
         float dp = activity.getResources().getDisplayMetrics().density;
         boolean night = (activity.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        int color = themed(activity, night ? android.R.color.system_accent2_800
-                : android.R.color.system_accent2_50, night ? 0xFF262A38 : 0xFFEEF0FA);
-        int accent = themed(activity, night ? android.R.color.system_accent1_200
-                : android.R.color.system_accent1_600, night ? 0xFFB6C4FF : 0xFF4355B9);
+        int color = themed(activity, night ? android.R.color.system_neutral1_800
+                : android.R.color.system_neutral1_50, night ? 0xFF2B2A33 : 0xFFF0EFF5);
 
         for (int i = 0; i < rows.length; i++) {
             View row = rows[i];
-            View icon = row.findViewById(android.R.id.icon);
-            if (icon instanceof android.widget.ImageView
-                    && (((android.widget.ImageView) icon).getImageTintList() == null
-                    || ((android.widget.ImageView) icon).getImageTintList().getDefaultColor() != accent)) {
-                ((android.widget.ImageView) icon).setImageTintList(ColorStateList.valueOf(accent));
-            }
-            View title = row.findViewById(android.R.id.title);
-            if (!row.isClickable() && title instanceof android.widget.TextView
-                    && ((android.widget.TextView) title).getCurrentTextColor() != accent) {
-                ((android.widget.TextView) title).setTextColor(accent);
-                ((android.widget.TextView) title).setTypeface(null, android.graphics.Typeface.BOLD);
-            }
             // Section headings are the only rows that can't be tapped. Disabled rows still can.
             if (!row.isClickable() || !(row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) {
                 continue;
             }
             boolean first = i == 0 || !rows[i - 1].isClickable();
             boolean last = i == rows.length - 1 || !rows[i + 1].isClickable();
-            float big = 20 * dp, small = 8 * dp;
+            float big = 24 * dp, small = 4 * dp;
             float t = first ? big : small, b = last ? big : small;
             String wanted = t + "," + b + "," + color;
             Drawable old = CARDS.get(row);
@@ -241,13 +230,28 @@ public final class FirefoxMods {
                 CARDS.put(row, ripple);
             }
             ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) row.getLayoutParams();
-            int side = (int) (16 * dp), gap = (int) (4 * dp);
+            int side = (int) (12 * dp), gap = (int) (2 * dp);
             if (margins.leftMargin != side || margins.bottomMargin != gap) {
                 margins.leftMargin = margins.rightMargin = side;
                 margins.bottomMargin = gap;
                 row.setLayoutParams(margins);
+                moved = true;
             }
         }
+        return moved;
+    }
+
+    /** Returns true if rows moved, so that frame must not be shown. */
+    private static boolean cards(Activity activity, View view) {
+        if (!(view instanceof ViewGroup)) return false;
+        ViewGroup group = (ViewGroup) view;
+        if (group.getId() == android.R.id.list_container) {
+            View list = find(activity, group, "recycler_view");
+            return list instanceof ViewGroup && card(activity, (ViewGroup) list);
+        }
+        boolean moved = false;
+        for (int i = 0; i < group.getChildCount(); i++) moved |= cards(activity, group.getChildAt(i));
+        return moved;
     }
 
     private static void style(Activity activity, View root) {
@@ -260,7 +264,7 @@ public final class FirefoxMods {
         if (!HEIGHTS.containsKey(bar)) HEIGHTS.put(bar, bar.getHeight());
 
         // Fade out with Firefox's scroll animation, so no edge or gap strip stays on screen.
-        bar.setAlpha((1f - prefs.getInt(TRANSPARENCY, 0) / 100f) * (1f - hidden(bar)));
+        bar.setAlpha(1f - hidden(bar));
 
         float dp = activity.getResources().getDisplayMetrics().density;
         WindowInsets insets = root.getRootWindowInsets();
@@ -277,14 +281,11 @@ public final class FirefoxMods {
         int width = prefs.getInt(WIDTH, 92);
         int extra = prefs.getInt(HEIGHT, 0);
         int gap = prefs.getInt(GAP, 8);
-        int look = prefs.getInt(STYLE, 2);
-        int transparency = prefs.getInt(TRANSPARENCY, 0);
+        int look = prefs.getInt(STYLE, 0);
         int parent = ((View) bar.getParent()).getWidth();
 
-        Glass.set(activity, bar, look == 2, surface(activity));
 
-        String wanted = shape + "," + width + "," + extra + "," + gap + "," + look + ","
-                + transparency + "," + parent;
+        String wanted = shape + "," + width + "," + extra + "," + gap + "," + look + "," + parent;
         if (wanted.equals(APPLIED.get(bar))) return;
         APPLIED.put(bar, wanted);
 
@@ -401,7 +402,6 @@ public final class FirefoxMods {
             wedges.update(0, 0, 0, 0, false, 0, 0);
             return;
         }
-        Glass.set(activity, bar, prefs.getInt(STYLE, 2) == 2, surface(activity));
         float radius = prefs.getInt(CORNERS, 24) * activity.getResources().getDisplayMetrics().density;
         boolean curved = prefs.getInt(CORNER_STYLE, 1) == 1;
         int mode = prefs.getInt(SCROLL, 2);
@@ -463,6 +463,9 @@ public final class FirefoxMods {
         @Override
         public void draw(Canvas canvas) {
             if (fill > 0) canvas.drawRect(x, 0, x + w, fill, paint);
+            // Firefox leaves a grey line on this edge; paint over it in the bar's color.
+            float line = 2 * android.content.res.Resources.getSystem().getDisplayMetrics().density;
+            if (w > 0 && top) canvas.drawRect(x, y - line, x + w, y, paint);
             if (r > 0) draw(canvas, paint, x, y, w, r, top);
         }
 
@@ -532,9 +535,8 @@ public final class FirefoxMods {
             float round = Math.min(CORNERS_DP[shape] * dp, height / 2);
             RectF bar = new RectF(side, bottom - height, w - side, bottom);
             paint.setColor(surface(getContext()));
-            paint.setAlpha(255 - prefs.getInt(TRANSPARENCY, 0) * 255 / 100);
             canvas.drawRoundRect(bar, round, round, paint);
-            int look = prefs.getInt(STYLE, 2);
+            int look = prefs.getInt(STYLE, 0);
             if (floating && look > 0) {
                 paint.setColor(look == 1 ? 0x228AB4F8 : 0x24FFFFFF);
                 canvas.drawRoundRect(bar, round, round, paint);
@@ -746,7 +748,6 @@ public final class FirefoxMods {
             } else if (key.equals(STYLE)) {
                 title = "Bar style";
                 names = STYLES;
-                fallback = 1;
             } else if (key.equals(CORNER_STYLE)) {
                 title = "Address bar design";
                 names = new String[] {"Default", "Rounded corners"};
@@ -774,8 +775,8 @@ public final class FirefoxMods {
                 max = 40;
                 fallback = 24;
             } else {
-                title = "Bar transparency (%)";
-                max = 60;
+                finish();
+                return;
             }
 
             AlertDialog.Builder builder = dialog(title);
