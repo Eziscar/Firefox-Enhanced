@@ -1,5 +1,6 @@
 package app.template.patches.firefox
 
+import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.ApkFileType
@@ -158,6 +159,31 @@ val pillAndWallpaperPatch = patch(
             category.addRow(xml, "scroll", "When scrolling", "Keep, hide, or keep a curved status bar")
             category.addRow(xml, "style", "Style", "Solid or tinted")
             xml.documentElement.appendChild(category)
+        }
+
+        // Pages open in place, with no sliding.
+        val slides = listDecodableFiles("res/**").filter {
+            it.startsWith("res/anim") && it.substringAfterLast('/').substringBefore('.') in
+                setOf("slide_in_left", "slide_in_right", "slide_out_left", "slide_out_right")
+        }
+        if (slides.isEmpty()) throw PatchException("Slide animations not found.")
+        slides.forEach {
+            resourceFile(it).writeText(
+                """<alpha xmlns:android="http://schemas.android.com/apk/res/android" """ +
+                    """android:duration="0" android:fromAlpha="1.0" android:toAlpha="1.0" />""",
+            )
+        }
+
+        // Hide Sync Debug. The row stays for Firefox's code, but takes no space.
+        resourceFile("res/layout/fxmods_hidden.xml", false).writeText(
+            """<View xmlns:android="http://schemas.android.com/apk/res/android" """ +
+                """android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />""",
+        )
+        document("res/xml/preferences.xml").use { xml ->
+            val all = xml.documentElement.getElementsByTagName("*")
+            (0 until all.length).map { all.item(it) as Element }
+                .filter { it.getAttribute("android:key").endsWith("/pref_key_sync_debug") }
+                .forEach { it.setAttribute("android:layout", "@layout/fxmods_hidden") }
         }
 
         // Icon of the wallpaper row.
