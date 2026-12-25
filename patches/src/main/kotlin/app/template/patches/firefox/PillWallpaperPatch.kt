@@ -47,6 +47,16 @@ private val ADVANCED_ICON = """<?xml version="1.0" encoding="utf-8"?>
 </vector>
 """
 
+private val DEVELOPER_ICON = """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24"
+    android:tint="?android:attr/textColorPrimary">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M9.4,16.6L4.8,12l4.6,-4.6L8,6l-6,6l6,6zM14.6,16.6l4.6,-4.6l-4.6,-4.6L16,6l6,6l-6,6z" />
+</vector>
+"""
+
 // Used in order when no matching icon is free.
 private val SPARE_ICONS = listOf(
     "mozac_ic_settings_24",
@@ -247,6 +257,12 @@ val pillAndWallpaperPatch = patch(
             address.addRow(xml, "corner_style", "Address bar design", "Default or rounded corners")
             address.addRow(xml, "scroll", "When scrolling", "Keep, hide, or keep a curved status bar")
             xml.documentElement.appendChild(address)
+            val pages = xml.createElement("androidx.preference.PreferenceCategory").apply {
+                setAttribute("android:title", "Settings pages")
+                setAttribute("android:layout", "@layout/preference_cat_style")
+            }
+            pages.addRow(xml, "spacing", "Spacing", "Compact, normal, comfortable or spacious")
+            xml.documentElement.appendChild(pages)
         }
 
         // Pages open in place, with no sliding.
@@ -361,6 +377,22 @@ val pillAndWallpaperPatch = patch(
             }
         }
 
+        // Developer tools sit behind one "Developer settings" row in About.
+        document("res/xml/preferences.xml").use { xml ->
+            val all = xml.documentElement.getElementsByTagName("*")
+            val rows = (0 until all.length).map { all.item(it) as Element }
+            val tools = listOf("debug_settings", "nimbus_experiments", "start_profiler").mapNotNull { name ->
+                rows.firstOrNull { it.getAttribute("android:key").endsWith("/pref_key_$name") }
+            }
+            val about = tools.firstOrNull()?.parentNode as? Element ?: return@use
+            val group = xml.createElement("androidx.preference.PreferenceCategory")
+            group.setAttribute("android:key", "fxmods_developer")
+            group.setAttribute("android:layout", "@layout/fxmods_hidden")
+            group.setAppAttribute("initialExpandedChildrenCount", "0")
+            tools.forEach { group.appendChild(it) }
+            about.parentNode.insertBefore(group, about.nextSibling)
+        }
+
         // The "More" row: three dots, the word More, and no list of hidden titles.
         val resources = listDecodableFiles("res/**")
         val arrows = resources.filter {
@@ -398,6 +430,8 @@ val pillAndWallpaperPatch = patch(
             parentFile!!.mkdirs()
             writeText(ADVANCED_ICON)
         }
+
+        resourceFile("res/drawable/fxmods_ic_developer.xml", false).writeText(DEVELOPER_ICON)
 
         // Icon of the wallpaper row.
         resourceFile("res/drawable/fxmods_ic_wallpaper.xml", false).apply {
