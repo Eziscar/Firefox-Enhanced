@@ -5,6 +5,13 @@ import android.app.Application;
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Typeface;
 import android.graphics.drawable.Icon;
 import android.os.Build;
@@ -52,6 +59,9 @@ public final class LiveAlerts {
             CharSequence size = extras.getCharSequence(Notification.EXTRA_TEXT);
             if (download) {
                 builder.setColor(ACCENT);
+                // Solid shapes stay readable in the minimized alert, unlike a thin arrow.
+                builder.setSmallIcon(Icon.createWithBitmap(badge(Color.WHITE, 0)));
+                builder.setLargeIcon(badge(ACCENT, Color.WHITE));
                 if (Notification.CATEGORY_PROGRESS.equals(made.category)) openOnTap(builder);
             }
 
@@ -111,7 +121,41 @@ public final class LiveAlerts {
         return made;
     }
 
-    /** A solid orange bar with a download arrow riding on it. */
+    /** A filled circle with a thick down arrow. An arrow color of 0 cuts the arrow out. */
+    private static Bitmap badge(int circle, int arrow) {
+        Bitmap made = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(made);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(circle);
+        canvas.drawCircle(48, 48, 48, paint);
+        if (arrow == 0) paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+        else paint.setColor(arrow);
+        Path path = new Path();
+        path.moveTo(39, 18);
+        path.lineTo(57, 18);
+        path.lineTo(57, 46);
+        path.lineTo(74, 46);
+        path.lineTo(48, 74);
+        path.lineTo(22, 46);
+        path.lineTo(39, 46);
+        path.close();
+        canvas.drawPath(path, paint);
+        return made;
+    }
+
+    /** The round handle at the end of the progress bar. */
+    private static Bitmap dot() {
+        Bitmap made = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(made);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(Color.WHITE);
+        canvas.drawCircle(24, 24, 18, paint);
+        paint.setColor(ACCENT);
+        canvas.drawCircle(24, 24, 11, paint);
+        return made;
+    }
+
+    /** A solid orange bar with a dot at the current position. */
     private static void decorate(Class<?> kind, Object style) {
         try {
             Class<?> part = Class.forName("android.app.Notification$ProgressStyle$Segment");
@@ -119,7 +163,7 @@ public final class LiveAlerts {
             part.getMethod("setColor", int.class).invoke(whole, ACCENT);
             kind.getMethod("addProgressSegment", part).invoke(style, whole);
             kind.getMethod("setProgressTrackerIcon", Icon.class).invoke(style,
-                    Icon.createWithResource("android", android.R.drawable.stat_sys_download));
+                    Icon.createWithBitmap(dot()));
         } catch (Exception e) {
             Log.w("FirefoxMods", "Could not color the progress bar", e);
         }

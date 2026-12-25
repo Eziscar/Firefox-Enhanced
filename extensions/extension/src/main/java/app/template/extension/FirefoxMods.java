@@ -508,10 +508,14 @@ public final class FirefoxMods {
         margins.bottomMargin = floating ? (int) (gap * density) : 0;
         int change = (int) (extra * density);
         margins.height = change == 0 ? ViewGroup.LayoutParams.WRAP_CONTENT : HEIGHTS.get(bar) + change;
-        // Keep the buttons in the middle of the taller or shorter bar.
+        // Keep the buttons in the middle of a taller bar. A shorter bar centers them itself, and
+        // moving its contents up would leave an empty strip that cuts off the rounded bottom.
         if (bar instanceof ViewGroup && ((ViewGroup) bar).getChildCount() > 0) {
-            ((ViewGroup) bar).getChildAt(0).setTranslationY(change / 2f);
+            ((ViewGroup) bar).getChildAt(0).setTranslationY(Math.max(0, change) / 2f);
         }
+        // Fill the strip that a taller bar's moved contents leave at the top.
+        if (change > 0) bar.setBackgroundColor(surface(activity));
+        else if (bar.getBackground() instanceof ColorDrawable) bar.setBackground(null);
         bar.setLayoutParams(margins);
     }
 

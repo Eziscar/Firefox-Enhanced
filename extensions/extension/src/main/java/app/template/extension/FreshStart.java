@@ -11,7 +11,7 @@ import java.util.Scanner;
 /** Forgets the saved tabs before Firefox restores them. */
 public final class FreshStart {
     static final String KEY = "fxmods_fresh_start";
-    static final String TITLE = "New tab, close previous tabs";
+    static final String TITLE = "Fresh start";
     /** Android only keeps a weak reference to listeners, so hold it here. */
     private static SharedPreferences.OnSharedPreferenceChangeListener watcher;
 
