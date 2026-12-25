@@ -183,8 +183,15 @@ public final class FirefoxMods {
     private static final WeakHashMap<View, Integer> HEIGHTS = new WeakHashMap<>();
     private static final WeakHashMap<View, Wedges> WEDGES = new WeakHashMap<>();
 
-    private static View find(Activity activity, View root, String name) {
-        int id = activity.getResources().getIdentifier(name, "id", activity.getPackageName());
+    /** getIdentifier is slow and this runs on every frame, so each id is looked up once. */
+    private static final java.util.HashMap<String, Integer> IDS = new java.util.HashMap<>();
+
+    static View find(Activity activity, View root, String name) {
+        Integer id = IDS.get(name);
+        if (id == null) {
+            id = activity.getResources().getIdentifier(name, "id", activity.getPackageName());
+            IDS.put(name, id);
+        }
         return id == 0 ? null : root.findViewById(id);
     }
 
@@ -214,34 +221,74 @@ public final class FirefoxMods {
             if (!row.isClickable() || !(row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) {
                 continue;
             }
-            boolean first = i == 0 || !rows[i - 1].isClickable();
-            boolean last = i == rows.length - 1 || !rows[i + 1].isClickable();
+            // At the edge of the screen the neighbour may exist but not be attached yet.
+            boolean first = i == 0 ? !list.canScrollVertically(-1) : !rows[i - 1].isClickable();
+            boolean last = i == rows.length - 1 ? !list.canScrollVertically(1)
+                    : !rows[i + 1].isClickable();
             float big = 24 * dp, small = 4 * dp;
             float t = first ? big : small, b = last ? big : small;
+            float[] radii = {t, t, t, t, b, b, b, b};
             // Inset the card inside the row. The row itself never moves, so nothing slides.
             int side = (int) (12 * dp), gap = (int) (2 * dp);
             String wanted = t + "," + b + "," + color;
             Drawable old = CARDS.get(row);
-            if (old == null || row.getBackground() != old || !wanted.equals(CARD_STATE.get(row))) {
-                int[] pad = PADDING.get(row);
-                if (pad == null) {
-                    pad = new int[] {row.getPaddingLeft(), row.getPaddingTop(),
-                            row.getPaddingRight(), row.getPaddingBottom()};
-                    PADDING.put(row, pad);
+            if (old != null && row.getBackground() == old) {
+                // Only repaint the existing card. A new background would force a new layout.
+                if (!wanted.equals(CARD_STATE.get(row))) {
+                    GradientDrawable card = CARD_SHAPES.get(row);
+                    card.setColor(color);
+                    card.setCornerRadii(radii);
+                    CARD_STATE.put(row, wanted);
                 }
-                GradientDrawable card = new GradientDrawable();
-                card.setColor(color);
-                card.setCornerRadii(new float[] {t, t, t, t, b, b, b, b});
-                InsetDrawable background = new InsetDrawable(new RippleDrawable(
-                        ColorStateList.valueOf(0x33888888), card, null), side, 0, side, gap);
-                row.setBackground(background);
-                row.setPadding(pad[0] + side, pad[1], pad[2] + side, pad[3] + gap);
-                CARD_STATE.put(row, wanted);
-                CARDS.put(row, background);
-                moved = true;
+                continue;
             }
+            int[] pad = PADDING.get(row);
+            if (pad == null) {
+                int space = (int) (10 * dp);
+                pad = new int[] {row.getPaddingLeft(), Math.max(space, row.getPaddingTop()),
+                        row.getPaddingRight(), Math.max(space, row.getPaddingBottom())};
+                PADDING.put(row, pad);
+                // Fixed-height rows clip two-line titles, so let them grow.
+                ViewGroup.LayoutParams size = row.getLayoutParams();
+                if (size.height > 0) {
+                    row.setMinimumHeight(size.height);
+                    size.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    row.setLayoutParams(size);
+                }
+            }
+            GradientDrawable card = new GradientDrawable();
+            card.setColor(color);
+            card.setCornerRadii(radii);
+            InsetDrawable background = new InsetDrawable(new RippleDrawable(
+                    ColorStateList.valueOf(0x33888888), card, null), side, 0, side, gap);
+            row.setBackground(background);
+            row.setPadding(pad[0] + side, pad[1], pad[2] + side, pad[3] + gap);
+            CARD_STATE.put(row, wanted);
+            CARD_SHAPES.put(row, card);
+            CARDS.put(row, background);
+            moved = true;
         }
-        return moved;
+        // Skip a frame only when the screen first opens, never while scrolling.
+        return STYLED.put(list, true) == null && moved;
+    }
+
+    private static final WeakHashMap<View, GradientDrawable> CARD_SHAPES = new WeakHashMap<>();
+    private static final WeakHashMap<View, Boolean> STYLED = new WeakHashMap<>();
+
+    /** Keeps the last row clear of the navigation bar or gesture area, on any display. */
+    private static void clearBottom(Activity activity, ViewGroup list) {
+        View root = list.getRootView();
+        WindowInsets insets = root.getRootWindowInsets();
+        if (insets == null) return;
+        int[] at = new int[2];
+        list.getLocationInWindow(at);
+        int covered = at[1] + list.getHeight() - (root.getHeight() - insets.getStableInsetBottom());
+        int space = Math.max(0, covered)
+                + (int) (24 * activity.getResources().getDisplayMetrics().density);
+        if (list.getPaddingBottom() != space) {
+            list.setClipToPadding(false);
+            list.setPadding(list.getPaddingLeft(), list.getPaddingTop(), list.getPaddingRight(), space);
+        }
     }
 
     /** Returns true if rows moved, so that frame must not be shown. */
@@ -250,7 +297,9 @@ public final class FirefoxMods {
         ViewGroup group = (ViewGroup) view;
         if (group.getId() == android.R.id.list_container) {
             View list = find(activity, group, "recycler_view");
-            return list instanceof ViewGroup && card(activity, (ViewGroup) list);
+            if (!(list instanceof ViewGroup)) return false;
+            clearBottom(activity, (ViewGroup) list);
+            return card(activity, (ViewGroup) list);
         }
         boolean moved = false;
         for (int i = 0; i < group.getChildCount(); i++) moved |= cards(activity, group.getChildAt(i));

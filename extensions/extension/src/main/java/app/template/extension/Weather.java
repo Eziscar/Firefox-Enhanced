@@ -2,14 +2,16 @@ package app.template.extension;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
+import android.graphics.Paint;
+import android.graphics.drawable.*;
+import android.view.ContextThemeWrapper;
 import android.content.res.Configuration;
 import android.graphics.Rect;
-import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.view.inputmethod.EditorInfo;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -32,6 +34,7 @@ final class Weather {
     private static final String TAG = "fxmods_weather";
     private static long asked;
     private static final WeakHashMap<View, Float> ROUNDED = new WeakHashMap<>();
+    private static final WeakHashMap<View, String> FITTED = new WeakHashMap<>();
 
     private static SharedPreferences prefs(Activity a) {
         return a.getSharedPreferences("firefox_mods_weather", Activity.MODE_PRIVATE);
@@ -40,8 +43,7 @@ final class Weather {
     static void update(Activity activity, View root) {
         ViewGroup content = root.findViewById(android.R.id.content);
         if (content == null) return;
-        int id = activity.getResources().getIdentifier("homepageView", "id", activity.getPackageName());
-        View home = id == 0 ? null : root.findViewById(id);
+        View home = FirefoxMods.find(activity, root, "homepageView");
         TextView pill = content.findViewWithTag(TAG);
         boolean enabled = prefs(activity).getBoolean("on", true);
         if (!enabled || home == null || !home.isShown() || !root.hasWindowFocus() || typing(root)) {
@@ -74,9 +76,7 @@ final class Weather {
         content.getLocationInWindow(base);
         WindowInsets insets = root.getRootWindowInsets();
         int top = insets == null ? 0 : insets.getStableInsetTop();
-        int toolbar = activity.getResources().getIdentifier("composable_toolbar", "id",
-                activity.getPackageName());
-        View bar = toolbar == 0 ? null : root.findViewById(toolbar);
+        View bar = FirefoxMods.find(activity, root, "composable_toolbar");
         if (bar != null && bar.isShown()) {
             bar.getLocationInWindow(at);
             if (at[1] < root.getHeight() / 3) top = Math.max(top, at[1] + bar.getHeight());
@@ -84,8 +84,7 @@ final class Weather {
         SharedPreferences look = prefs(activity);
         ViewGroup.LayoutParams size = pill.getLayoutParams();
         int high = (int) (look.getInt("height", 34) * dp);
-        int extra = look.getInt("width", 0);
-        int wide = extra == 0 ? -2 : (int) ((60 + extra) * dp);
+        int wide = (int) (look.getInt("wide", 100) * dp);
         if (size.height != high || size.width != wide) {
             size.height = high;
             size.width = wide;
@@ -107,6 +106,7 @@ final class Weather {
         SharedPreferences prefs = prefs(activity);
         String text = prefs.getString("text", "Weather…");
         if (!text.contentEquals(pill.getText())) pill.setText(text);
+        fit(pill, text, wide, high, dp);
         long now = System.currentTimeMillis();
         boolean stale = now - prefs.getLong("time", 0) > 30 * 60 * 1000;
         if (stale && now - asked > 60 * 1000) {
@@ -257,47 +257,115 @@ final class Weather {
         input.requestFocus();
     }
 
-    /** The weather pill's options, in sections that open and close. */
+    /** Sizes text and emoji to the pill, whatever its width and height. */
+    private static void fit(TextView pill, String text, int width, int height, float dp) {
+        String state = text + width + "x" + height;
+        if (state.equals(FITTED.get(pill))) return;
+        FITTED.put(pill, state);
+        int side = (int) Math.min(12 * dp, width / 10f);
+        pill.setPadding(side, 0, side, 0);
+        pill.setMaxLines(1);
+        pill.setIncludeFontPadding(false);
+        Paint measure = new Paint(pill.getPaint());
+        measure.setTextSize(100);
+        float byWidth = (width - 2 * side) * 96f / Math.max(1f, measure.measureText(text));
+        pill.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(height * 0.46f, byWidth));
+    }
+
+    private static int system(Activity a, String name, int fallback) {
+        int id = a.getResources().getIdentifier(name, "color", "android");
+        return id == 0 ? fallback : a.getResources().getColor(id);
+    }
+
+    /** The widget options, styled like Android's Material You settings. */
     static void options(Activity activity) {
         float dp = activity.getResources().getDisplayMetrics().density;
         SharedPreferences prefs = prefs(activity);
-        int text = themeColor(activity, "colorOnSurface", 0xFFFBFBFE);
-        int card = themeColor(activity, "colorSurfaceContainerHigh", 0xFF2F2F35);
-        LinearLayout sheet = new LinearLayout(activity);
+        boolean night = (activity.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        int surface = system(activity, night ? "system_neutral1_900" : "system_neutral1_50",
+                night ? 0xFF1B1B1F : 0xFFF3F3F8);
+        int card = system(activity, night ? "system_neutral1_800" : "system_neutral1_10",
+                night ? 0xFF2F2F35 : 0xFFFFFFFF);
+        int text = night ? 0xFFE6E1E5 : 0xFF1D1B20;
+        int accent = system(activity, night ? "system_accent1_200" : "system_accent1_600",
+                night ? 0xFFB6C4FF : 0xFF4355B9);
+        int soft = system(activity, night ? "system_accent2_700" : "system_accent2_100",
+                night ? 0xFF44475A : 0xFFDDE1F9);
+        Context themed = new ContextThemeWrapper(activity, night
+                ? android.R.style.Theme_Material : android.R.style.Theme_Material_Light);
+
+        LinearLayout sheet = new LinearLayout(themed);
         sheet.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (16 * dp);
-        sheet.setPadding(pad, pad, pad, pad);
-        GradientDrawable back = round(themeColor(activity, "colorSurface", 0xFF1F1F24), 0);
+        sheet.setPadding(pad, pad, pad, pad * 2);
+        GradientDrawable back = round(surface, 0);
         float r = 28 * dp;
         back.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
         sheet.setBackground(back);
+        TextView title = label(themed, sheet, "Widgets", text, 24);
+        title.setPadding(pad / 2, pad / 2, 0, 0);
 
-        LinearLayout pill = section(activity, sheet, "Pill", text, card);
-        Switch on = new Switch(activity);
-        on.setText("Show weather pill");
+        TextView preview = new TextView(themed);
+        preview.setGravity(Gravity.CENTER);
+        preview.setTextColor(text);
+        FrameLayout stage = new FrameLayout(themed);
+        stage.setMinimumHeight((int) (96 * dp));
+        stage.addView(preview, new FrameLayout.LayoutParams(1, 1, Gravity.CENTER));
+        sheet.addView(stage);
+        Runnable draw = () -> {
+            int wide = (int) (prefs.getInt("wide", 100) * dp);
+            int high = (int) (prefs.getInt("height", 34) * dp);
+            String sample = prefs.getString("text", "⛅  24°C");
+            preview.setLayoutParams(new FrameLayout.LayoutParams(wide, high, Gravity.CENTER));
+            preview.setBackground(round(card, prefs.getInt("round", 28) * dp));
+            preview.setText(sample);
+            fit(preview, sample, wide, high, dp);
+        };
+        draw.run();
+
+        LinearLayout weather = group(themed, sheet, "Weather", card, accent);
+        Switch on = new Switch(themed);
+        on.setText("Show weather");
+        on.setTextSize(16);
         on.setTextColor(text);
+        on.setShowText(false);
         on.setPadding(pad, pad, pad, pad);
+        StateListDrawable thumb = new StateListDrawable();
+        thumb.addState(new int[] {android.R.attr.state_checked},
+                dot(night ? surface : 0xFFFFFFFF, 24, 4, dp));
+        thumb.addState(new int[0], dot(0xFF8E8E96, 16, 8, dp));
+        StateListDrawable track = new StateListDrawable();
+        track.addState(new int[] {android.R.attr.state_checked}, round(accent, 16 * dp));
+        GradientDrawable off = round(soft, 16 * dp);
+        off.setStroke((int) (2 * dp), 0xFF8E8E96);
+        track.addState(new int[0], off);
+        on.setThumbDrawable(thumb);
+        on.setTrackDrawable(track);
+        on.setSwitchMinWidth((int) (52 * dp));
         on.setChecked(prefs.getBoolean("on", true));
         on.setOnCheckedChangeListener((v, checked) -> prefs.edit().putBoolean("on", checked).apply());
-        pill.addView(on);
+        weather.addView(on);
+        TextView city = label(themed, weather, "Weather city", text, 16);
+        city.setPadding(pad, pad, pad, pad);
 
-        LinearLayout place = section(activity, sheet, "Pill position", text, card);
-        slider(activity, place, "Left to right", "across", 100, 0, 0, text);
-        slider(activity, place, "Up to down", "down", 600, 0, 0, text);
-
-        LinearLayout shape = section(activity, sheet, "Pill shape", text, card);
-        slider(activity, shape, "Height", "height", 56, 28, 34, text);
-        slider(activity, shape, "Extra width (0 is automatic)", "width", 160, 0, 0, text);
-        slider(activity, shape, "Roundness", "round", 28, 0, 28, text);
+        int screen = (int) (activity.getResources().getDisplayMetrics().widthPixels / dp);
+        LinearLayout size = group(themed, sheet, "Size and shape", card, accent);
+        slider(activity, themed, size, "Width", "wide", screen - 16, 60, 100, text, accent, soft, draw);
+        slider(activity, themed, size, "Height", "height", 72, 28, 34, text, accent, soft, draw);
+        slider(activity, themed, size, "Roundness", "round", 36, 0, 28, text, accent, soft, draw);
+        LinearLayout place = group(themed, sheet, "Position", card, accent);
+        slider(activity, themed, place, "Left to right", "across", 100, 0, 0, text, accent, soft, draw);
+        slider(activity, themed, place, "Top to bottom", "down", 600, 0, 0, text, accent, soft, draw);
 
         final boolean[] toCity = {false};
         Dialog dialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
-        row(activity, sheet, "Weather city", text, card).setOnClickListener(v -> {
+        city.setOnClickListener(v -> {
             toCity[0] = true;
             dialog.dismiss();
             choose(activity);
         });
-        ScrollView scroll = new ScrollView(activity);
+        ScrollView scroll = new ScrollView(themed);
         scroll.addView(sheet);
         dialog.setContentView(scroll);
         dialog.setOnDismissListener(d -> {
@@ -311,33 +379,53 @@ final class Weather {
         window.setLayout(-1, -2);
     }
 
-    private static LinearLayout section(Activity activity, LinearLayout sheet, String title,
-            int text, int card) {
-        TextView head = row(activity, sheet, title + "  ▾", text, card);
-        LinearLayout body = new LinearLayout(activity);
+    private static TextView label(Context c, LinearLayout parent, String value, int color, int sp) {
+        TextView view = new TextView(c);
+        view.setText(value);
+        view.setTextColor(color);
+        view.setTextSize(sp);
+        parent.addView(view);
+        return view;
+    }
+
+    private static LinearLayout group(Context c, LinearLayout sheet, String title, int card, int accent) {
+        float dp = c.getResources().getDisplayMetrics().density;
+        TextView head = label(c, sheet, title, accent, 14);
+        head.setPadding((int) (8 * dp), (int) (16 * dp), 0, (int) (8 * dp));
+        LinearLayout body = new LinearLayout(c);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setVisibility(View.GONE);
+        body.setBackground(round(card, 24 * dp));
+        body.setPadding(0, (int) (4 * dp), 0, (int) (8 * dp));
         sheet.addView(body);
-        head.setOnClickListener(v -> {
-            boolean open = body.getVisibility() != View.VISIBLE;
-            body.setVisibility(open ? View.VISIBLE : View.GONE);
-            head.setText(title + (open ? "  ▴" : "  ▾"));
-        });
         return body;
     }
 
-    private static void slider(Activity activity, LinearLayout body, String title, String key,
-            int max, int min, int fallback, int text) {
-        int pad = (int) (16 * activity.getResources().getDisplayMetrics().density);
-        TextView label = new TextView(activity);
-        label.setText(title);
-        label.setTextColor(text);
-        label.setPadding(pad, pad / 2, pad, 0);
-        body.addView(label);
-        SeekBar bar = new SeekBar(activity);
+    private static InsetDrawable dot(int color, int size, int inset, float dp) {
+        GradientDrawable circle = round(color, 100 * dp);
+        circle.setSize((int) (size * dp), (int) (size * dp));
+        return new InsetDrawable(circle, (int) (inset * dp));
+    }
+
+    private static void slider(Activity activity, Context c, LinearLayout body, String title,
+            String key, int max, int min, int fallback, int text, int accent, int soft,
+            Runnable changed) {
+        float dp = c.getResources().getDisplayMetrics().density;
+        int pad = (int) (16 * dp);
+        label(c, body, title, text, 16).setPadding(pad, pad / 2, pad, 0);
+        SeekBar bar = new SeekBar(c);
         bar.setMax(max - min);
         bar.setProgress(prefs(activity).getInt(key, fallback) - min);
-        bar.setPadding(pad, pad / 2, pad, pad / 2);
+        LayerDrawable track = new LayerDrawable(new Drawable[] {round(soft, 8 * dp),
+                new ClipDrawable(round(accent, 8 * dp), Gravity.LEFT, ClipDrawable.HORIZONTAL)});
+        track.setId(0, android.R.id.background);
+        track.setId(1, android.R.id.progress);
+        for (int i = 0; i < 2; i++) track.setLayerInset(i, 0, (int) (14 * dp), 0, (int) (14 * dp));
+        bar.setProgressDrawable(track);
+        GradientDrawable handle = round(accent, 4 * dp);
+        handle.setSize((int) (6 * dp), (int) (40 * dp));
+        bar.setThumb(handle);
+        bar.setSplitTrack(false);
+        bar.setPadding(pad, 0, pad, 0);
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onStartTrackingTouch(SeekBar s) {}
             @Override public void onStopTrackingTouch(SeekBar s) {}
@@ -345,9 +433,10 @@ final class Weather {
             @Override
             public void onProgressChanged(SeekBar s, int value, boolean user) {
                 prefs(activity).edit().putInt(key, value + min).apply();
+                changed.run();
             }
         });
-        body.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        body.addView(bar, new LinearLayout.LayoutParams(-1, (int) (44 * dp)));
     }
 
     private static TextView row(Activity activity, LinearLayout list, String label, int color, int card) {
