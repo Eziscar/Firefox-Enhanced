@@ -37,6 +37,16 @@ private val WALLPAPER_ICON = """<?xml version="1.0" encoding="utf-8"?>
 </vector>
 """
 
+private val ADVANCED_ICON = """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24"
+    android:tint="?android:attr/textColorPrimary">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M22.7,19l-9.1,-9.1c0.9,-2.3 0.4,-5 -1.5,-6.9c-2,-2 -5,-2.4 -7.4,-1.3L9,6L6,9L1.6,4.7C0.4,7.1 0.9,10.1 2.9,12.1c1.9,1.9 4.6,2.4 6.9,1.5l9.1,9.1c0.4,0.4 1,0.4 1.4,0l2.3,-2.3c0.5,-0.4 0.5,-1.1 0.1,-1.4z" />
+</vector>
+"""
+
 // Used in order when no matching icon is free.
 private val SPARE_ICONS = listOf(
     "mozac_ic_settings_24",
@@ -301,6 +311,28 @@ val pillAndWallpaperPatch = patch(
                 }
             }
 
+        // Every kind of heading uses the same left edge, size and colour.
+        listDecodableFiles("res/**")
+            .filter { it.startsWith("res/layout") }
+            .filter {
+                val file = it.substringAfterLast('/')
+                file.startsWith("preference_cat") && file != "preference_category_empty.xml"
+            }
+            .forEach { path ->
+                document(path).use { xml ->
+                    val all = xml.getElementsByTagName("*")
+                    (0 until all.length).map { all.item(it) as Element }
+                        .filter { it.getAttribute("android:id").endsWith("/title") }
+                        .forEach {
+                            it.setAttribute("android:layout_marginStart", "16dp")
+                            it.setAttribute("android:paddingStart", "0dp")
+                            it.setAttribute("android:minHeight", "40dp")
+                            it.setAttribute("android:textSize", "14sp")
+                            it.setAttribute("android:textColor", "?android:attr/colorAccent")
+                        }
+                }
+            }
+
         // Each category shows its main rows, then "More" (built into AndroidX Preference).
         document("res/xml/preferences.xml").use { xml ->
             val all = xml.documentElement.getElementsByTagName("*")
@@ -322,7 +354,7 @@ val pillAndWallpaperPatch = patch(
                     }
                 }.forEach { group.appendChild(it) }
                 val keys = children.map(::key)
-                if ("pref_key_account" in keys) return@forEachIndexed
+                if ("pref_key_account" in keys || "pref_key_customize" in keys) return@forEachIndexed
                 val shown = if ("pref_key_addons" in keys || "pref_key_about" in keys) 2 else 3
                 if (!group.hasAttribute("android:key")) group.setAttribute("android:key", "fxmods_group_$index")
                 group.setAppAttribute("initialExpandedChildrenCount", shown.toString())
@@ -359,6 +391,12 @@ val pillAndWallpaperPatch = patch(
                     .filter { it.getAttribute("android:id").endsWith("/summary") }
                     .forEach { it.setAttribute("android:layout_height", "0dp") }
             }
+        }
+
+        // Icon of the "Advanced" row (used by the extension).
+        resourceFile("res/drawable/fxmods_ic_advanced.xml", false).apply {
+            parentFile!!.mkdirs()
+            writeText(ADVANCED_ICON)
         }
 
         // Icon of the wallpaper row.
