@@ -94,7 +94,9 @@ public final class LiveAlerts {
                         int dots = (int) (SystemClock.uptimeMillis() / 400 % 3) + 1;
                         builder.setContentTitle(bold("Downloading" + "...".substring(0, dots)));
                         builder.setContentText(title);
-                        builder.setSubText(size == null ? left.replace(" · ", "") : size + left);
+                        String shown = chip == null ? "" : chip + " · ";
+                        shown += size == null ? left.replace(" · ", "") : size + left;
+                        builder.setSubText(shown);
                     }
                 }
                 builder.setStyle((Notification.Style) style);
@@ -166,24 +168,24 @@ public final class LiveAlerts {
         if (percent <= start[1] || percent >= 100) return "";
         long seconds = (now - start[0]) * (100 - percent) / (percent - start[1]) / 1000 + 1;
         String left = seconds < 60 ? seconds + " sec" : (seconds + 59) / 60 + " min";
-        return " · " + left + " remaining";
+        return " · " + left + " left";
     }
 
     /**
      * The glowing handle of the progress bar. Live Alerts draws it a little high, so the dot
-     * sits below the middle of the picture.
+     * sits slightly below the middle of the picture.
      */
     private static Bitmap dot() {
         Bitmap made = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(made);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setShader(new RadialGradient(48, 68, 28,
+        paint.setShader(new RadialGradient(48, 58, 34,
                 new int[] {0xFFFFFFFF, 0xB0FFFFFF, 0x00FFFFFF},
                 new float[] {0f, 0.65f, 1f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(48, 68, 28, paint);
+        canvas.drawCircle(48, 58, 34, paint);
         paint.setShader(null);
         paint.setColor(Color.WHITE);
-        canvas.drawCircle(48, 68, 18, paint);
+        canvas.drawCircle(48, 58, 23, paint);
         return made;
     }
 
