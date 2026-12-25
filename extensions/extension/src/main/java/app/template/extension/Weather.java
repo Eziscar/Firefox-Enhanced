@@ -160,7 +160,7 @@ final class Weather {
         }).start();
     }
 
-    private static boolean typing(View root) {
+    static boolean typing(View root) {
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsets insets = root.getRootWindowInsets();
             return insets != null && insets.isVisible(WindowInsets.Type.ime());

@@ -223,6 +223,7 @@ public final class FirefoxMods {
             if (!row.isClickable() || !(row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) {
                 continue;
             }
+            radio(activity, row);
             rename(activity, row);
             // At the edge of the screen the neighbour may exist but not be attached yet.
             boolean first = i == 0 ? !list.canScrollVertically(-1) : !rows[i - 1].isClickable();
@@ -275,8 +276,35 @@ public final class FirefoxMods {
         return STYLED.put(list, true) == null && moved;
     }
 
-    /** Extra space above and below each row: compact, normal, comfortable, spacious. */
-    private static final int[] SPACING_DP = {-6, 0, 4, 9};
+    /** Opening screen choices have their own group in Firefox, which our fourth one isn't in. */
+    private static void radio(Activity activity, View row) {
+        View button = find(activity, row, "radio_button");
+        View title = find(activity, row, "title");
+        if (!(button instanceof RadioButton) || !(title instanceof TextView)) return;
+        CharSequence shown = ((TextView) title).getText();
+        String[][] choices = {
+                {"opening_screen_homepage", "pref_key_start_on_home_always"},
+                {"opening_screen_last_tab", "pref_key_start_on_home_never"},
+                {"opening_screen_after_four_hours_of_inactivity",
+                        "pref_key_start_on_home_after_four_hours"}};
+        String key = FreshStart.TITLE.contentEquals(shown) ? FreshStart.KEY : null;
+        for (String[] choice : choices) {
+            String name = text(activity, choice[0]);
+            if (name != null && name.contentEquals(shown)) key = choice[1];
+        }
+        if (key == null) return;
+        SharedPreferences prefs =
+                activity.getSharedPreferences("fenix_preferences", Activity.MODE_PRIVATE);
+        if (!prefs.contains(key)) return;
+        boolean wanted = prefs.getBoolean(key, false);
+        if (((RadioButton) button).isChecked() != wanted) ((RadioButton) button).setChecked(wanted);
+    }
+
+    /**
+     * Values are what gets saved: compact, normal, comfortable, spacious, cozy.
+     * Cozy is last so that already saved choices keep their meaning.
+     */
+    private static final int[] SPACING_DP = {-6, 0, 4, 9, -3};
     /** Per row: its own minimum height, then the top and bottom padding of each child. */
     private static final WeakHashMap<View, int[]> SIZES = new WeakHashMap<>();
 
@@ -315,6 +343,7 @@ public final class FirefoxMods {
         if (!(title instanceof TextView) || !(summary instanceof TextView)) return;
         String more = text(activity, "expand_button_title");
         if (more == null || !more.contentEquals(((TextView) title).getText())) return;
+        matchFont(more, row, (TextView) title);
         // The row's (invisible) summary lists what is hidden behind it.
         String hidden = ((TextView) summary).getText().toString();
         String name, picture;
@@ -334,6 +363,25 @@ public final class FirefoxMods {
         int drawable = activity.getResources()
                 .getIdentifier(picture, "drawable", activity.getPackageName());
         if (icon instanceof ImageView && drawable != 0) ((ImageView) icon).setImageResource(drawable);
+    }
+
+    /** The "More" rows come out smaller, so copy the font of an ordinary row. */
+    private static void matchFont(String more, View row, TextView title) {
+        if (!(row.getParent() instanceof ViewGroup)) return;
+        ViewGroup list = (ViewGroup) row.getParent();
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View other = list.getChildAt(i);
+            if (other == row || !other.isClickable()) continue;
+            View found = other.findViewById(android.R.id.title);
+            if (!(found instanceof TextView)) continue;
+            TextView usual = (TextView) found;
+            String name = usual.getText().toString();
+            if (name.equals(more) || name.equals("Advanced")
+                    || name.equals("Developer settings")) continue;
+            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, usual.getTextSize());
+            title.setTypeface(usual.getTypeface());
+            return;
+        }
     }
 
     private static boolean lists(Activity activity, String hidden, String... names) {
@@ -383,12 +431,30 @@ public final class FirefoxMods {
         return moved;
     }
 
+    private static final WeakHashMap<View, Boolean> HIDDEN = new WeakHashMap<>();
+
+    /** Without this, an empty navigation bar rides up on top of the keyboard. */
+    private static boolean hideForKeyboard(Activity activity, View root, View bar) {
+        // Never hide a bar that holds the address box, or typing would be impossible.
+        boolean hide = Weather.typing(root) && find(activity, bar, "composable_toolbar") == null;
+        if (hide) {
+            if (bar.getVisibility() == View.VISIBLE) {
+                HIDDEN.put(bar, true);
+                bar.setVisibility(View.GONE);
+            }
+        } else if (HIDDEN.remove(bar) != null) {
+            bar.setVisibility(View.VISIBLE);
+        }
+        return hide;
+    }
+
     private static void style(Activity activity, View root) {
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         corners(activity, root, prefs);
 
         View bar = find(activity, root, "navigation_bar");
         if (bar == null || !(bar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
+        if (hideForKeyboard(activity, root, bar)) return;
         if (bar.getWidth() == 0 || bar.getHeight() == 0 || !(bar.getParent() instanceof View)) return;
         if (!HEIGHTS.containsKey(bar)) HEIGHTS.put(bar, bar.getHeight());
 
@@ -879,6 +945,7 @@ public final class FirefoxMods {
             SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
             String title;
             String[] names = null;
+            int[] values = null;
             int min = 0, max = 0, fallback = 0;
             if (key.equals(SHAPE)) {
                 title = "Bar shape";
@@ -914,7 +981,8 @@ public final class FirefoxMods {
                 fallback = 24;
             } else if (key.equals(SPACING)) {
                 title = "Settings spacing";
-                names = new String[] {"Compact", "Normal", "Comfortable", "Spacious"};
+                names = new String[] {"Compact", "Cozy", "Normal", "Comfortable", "Spacious"};
+                values = new int[] {0, 4, 1, 2, 3};
                 fallback = 1;
             } else {
                 finish();
@@ -940,7 +1008,7 @@ public final class FirefoxMods {
                 for (int i = 0; i < names.length; i++) {
                     RadioButton button = new RadioButton(context);
                     button.setText(names[i]);
-                    button.setId(i + 1);
+                    button.setId(values == null ? i + 1 : values[i] + 1);
                     group.addView(button);
                 }
                 group.check(prefs.getInt(key, fallback) + 1);
