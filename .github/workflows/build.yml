@@ -42,6 +42,9 @@ jobs:
           cp $heval/shared/Constants.kt $heval/shared/CheckedInstructions.kt $ours/shared/
           cp -r $heval/shared/misc/dns $ours/shared/misc/
 
+          # Not wanted: the DNS filter and keep background tabs patches.
+          rm -rf $ours/firefox/misc/dns $ours/firefox/misc/tabs $ours/shared/misc/dns
+
           # The one function Heval's patches need from morphe-patches-library (GPLv3).
           # Adding the whole library causes duplicate classes and breaks the build.
           mkdir -p patches/src/main/kotlin/app/morphe/util
