@@ -27,6 +27,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Outline;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -190,6 +191,8 @@ public final class FirefoxMods {
     private static final WeakHashMap<View, Drawable> CARDS = new WeakHashMap<>();
     private static final WeakHashMap<View, String> CARD_STATE = new WeakHashMap<>();
 
+    private static final WeakHashMap<View, int[]> PADDING = new WeakHashMap<>();
+
     private static boolean card(Activity activity, ViewGroup list) {
         boolean moved = false;
         // Child order can differ from screen order while the list recycles rows.
@@ -215,28 +218,26 @@ public final class FirefoxMods {
             boolean last = i == rows.length - 1 || !rows[i + 1].isClickable();
             float big = 24 * dp, small = 4 * dp;
             float t = first ? big : small, b = last ? big : small;
+            // Inset the card inside the row. The row itself never moves, so nothing slides.
+            int side = (int) (12 * dp), gap = (int) (2 * dp);
             String wanted = t + "," + b + "," + color;
             Drawable old = CARDS.get(row);
-            if (old == null || row.getBackground() != old
-                    || !wanted.equals(CARD_STATE.get(row))) {
+            if (old == null || row.getBackground() != old || !wanted.equals(CARD_STATE.get(row))) {
+                int[] pad = PADDING.get(row);
+                if (pad == null) {
+                    pad = new int[] {row.getPaddingLeft(), row.getPaddingTop(),
+                            row.getPaddingRight(), row.getPaddingBottom()};
+                    PADDING.put(row, pad);
+                }
                 GradientDrawable card = new GradientDrawable();
                 card.setColor(color);
                 card.setCornerRadii(new float[] {t, t, t, t, b, b, b, b});
-                RippleDrawable ripple = new RippleDrawable(
-                        ColorStateList.valueOf(0x33888888), card, null);
-                int l = row.getPaddingLeft(), top = row.getPaddingTop();
-                int r = row.getPaddingRight(), bottom = row.getPaddingBottom();
-                row.setBackground(ripple);
-                row.setPadding(l, top, r, bottom);
+                InsetDrawable background = new InsetDrawable(new RippleDrawable(
+                        ColorStateList.valueOf(0x33888888), card, null), side, 0, side, gap);
+                row.setBackground(background);
+                row.setPadding(pad[0] + side, pad[1], pad[2] + side, pad[3] + gap);
                 CARD_STATE.put(row, wanted);
-                CARDS.put(row, ripple);
-            }
-            ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) row.getLayoutParams();
-            int side = (int) (12 * dp), gap = (int) (2 * dp);
-            if (margins.leftMargin != side || margins.bottomMargin != gap) {
-                margins.leftMargin = margins.rightMargin = side;
-                margins.bottomMargin = gap;
-                row.setLayoutParams(margins);
+                CARDS.put(row, background);
                 moved = true;
             }
         }
@@ -585,6 +586,9 @@ public final class FirefoxMods {
             } else if (option.equals("wallpaper")) {
                 // After a rotation, the picker is still open and will return here.
                 if (state == null || !state.getBoolean("picking")) sheet();
+            } else if (option.equals("weather_pill")) {
+                if (state == null) Weather.options(this);
+                else finish();
             } else if (option.equals("weather_city")) {
                 if (state == null) Weather.choose(this);
                 else finish();

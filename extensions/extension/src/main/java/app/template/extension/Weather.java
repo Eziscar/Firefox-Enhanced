@@ -41,10 +41,7 @@ final class Weather {
         int id = activity.getResources().getIdentifier("homepageView", "id", activity.getPackageName());
         View home = id == 0 ? null : root.findViewById(id);
         TextView pill = content.findViewWithTag(TAG);
-        SharedPreferences app = activity.getSharedPreferences("fenix_preferences", Activity.MODE_PRIVATE);
-        boolean enabled = app.contains("fxmods_weather") ? app.getBoolean("fxmods_weather", true)
-                : activity.getSharedPreferences(activity.getPackageName() + "_preferences",
-                        Activity.MODE_PRIVATE).getBoolean("fxmods_weather", true);
+        boolean enabled = prefs(activity).getBoolean("on", true);
         if (!enabled || home == null || !home.isShown() || !root.hasWindowFocus() || typing(root)) {
             if (pill != null && pill.getVisibility() != View.GONE) pill.setVisibility(View.GONE);
             return;
@@ -82,9 +79,27 @@ final class Weather {
             bar.getLocationInWindow(at);
             if (at[1] < root.getHeight() / 3) top = Math.max(top, at[1] + bar.getHeight());
         }
+        SharedPreferences look = prefs(activity);
+        ViewGroup.LayoutParams size = pill.getLayoutParams();
+        int high = (int) (look.getInt("height", 34) * dp);
+        int extra = look.getInt("width", 0);
+        int wide = extra == 0 ? -2 : (int) ((60 + extra) * dp);
+        if (size.height != high || size.width != wide) {
+            size.height = high;
+            size.width = wide;
+            pill.setLayoutParams(size);
+        }
+        float radius = look.getInt("round", 28) * dp;
+        GradientDrawable shape = (GradientDrawable) pill.getBackground();
+        if (!Float.valueOf(radius).equals(pill.getTag(android.R.id.background))) {
+            pill.setTag(android.R.id.background, radius);
+            shape.setCornerRadius(radius);
+        }
         home.getLocationInWindow(at);
-        float y = Math.max(at[1], top) - base[1] + 15 * dp;
-        pill.setTranslationX(at[0] - base[0] + 8 * dp);
+        float y = Math.max(at[1], top) - base[1] + (15 + look.getInt("down", 0)) * dp;
+        float room = Math.max(0, home.getWidth() - pill.getWidth() - 16 * dp);
+        float x = at[0] - base[0] + 8 * dp + room * look.getInt("across", 0) / 100f;
+        if (pill.getTranslationX() != x) pill.setTranslationX(x);
         if (pill.getTranslationY() != y) pill.setTranslationY(y);
 
         SharedPreferences prefs = prefs(activity);
@@ -240,6 +255,99 @@ final class Weather {
         input.requestFocus();
     }
 
+    /** The weather pill's options, in sections that open and close. */
+    static void options(Activity activity) {
+        float dp = activity.getResources().getDisplayMetrics().density;
+        SharedPreferences prefs = prefs(activity);
+        int text = themeColor(activity, "colorOnSurface", 0xFFFBFBFE);
+        int card = themeColor(activity, "colorSurfaceContainerHigh", 0xFF2F2F35);
+        LinearLayout sheet = new LinearLayout(activity);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * dp);
+        sheet.setPadding(pad, pad, pad, pad);
+        GradientDrawable back = round(themeColor(activity, "colorSurface", 0xFF1F1F24), 0);
+        float r = 28 * dp;
+        back.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+        sheet.setBackground(back);
+
+        LinearLayout pill = section(activity, sheet, "Pill", text, card);
+        Switch on = new Switch(activity);
+        on.setText("Show weather pill");
+        on.setTextColor(text);
+        on.setPadding(pad, pad, pad, pad);
+        on.setChecked(prefs.getBoolean("on", true));
+        on.setOnCheckedChangeListener((v, checked) -> prefs.edit().putBoolean("on", checked).apply());
+        pill.addView(on);
+
+        LinearLayout place = section(activity, sheet, "Pill position", text, card);
+        slider(activity, place, "Left to right", "across", 100, 0, 0, text);
+        slider(activity, place, "Up to down", "down", 600, 0, 0, text);
+
+        LinearLayout shape = section(activity, sheet, "Pill shape", text, card);
+        slider(activity, shape, "Height", "height", 56, 28, 34, text);
+        slider(activity, shape, "Extra width (0 is automatic)", "width", 160, 0, 0, text);
+        slider(activity, shape, "Roundness", "round", 28, 0, 28, text);
+
+        final boolean[] toCity = {false};
+        Dialog dialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        row(activity, sheet, "Weather city", text, card).setOnClickListener(v -> {
+            toCity[0] = true;
+            dialog.dismiss();
+            choose(activity);
+        });
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(sheet);
+        dialog.setContentView(scroll);
+        dialog.setOnDismissListener(d -> {
+            if (!toCity[0]) activity.finish();
+        });
+        dialog.show();
+        Window window = dialog.getWindow();
+        window.setBackgroundDrawable(new ColorDrawable(0));
+        window.getDecorView().setPadding(0, 0, 0, 0);
+        window.setGravity(Gravity.BOTTOM);
+        window.setLayout(-1, -2);
+    }
+
+    private static LinearLayout section(Activity activity, LinearLayout sheet, String title,
+            int text, int card) {
+        TextView head = row(activity, sheet, title + "  ▾", text, card);
+        LinearLayout body = new LinearLayout(activity);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setVisibility(View.GONE);
+        sheet.addView(body);
+        head.setOnClickListener(v -> {
+            boolean open = body.getVisibility() != View.VISIBLE;
+            body.setVisibility(open ? View.VISIBLE : View.GONE);
+            head.setText(title + (open ? "  ▴" : "  ▾"));
+        });
+        return body;
+    }
+
+    private static void slider(Activity activity, LinearLayout body, String title, String key,
+            int max, int min, int fallback, int text) {
+        int pad = (int) (16 * activity.getResources().getDisplayMetrics().density);
+        TextView label = new TextView(activity);
+        label.setText(title);
+        label.setTextColor(text);
+        label.setPadding(pad, pad / 2, pad, 0);
+        body.addView(label);
+        SeekBar bar = new SeekBar(activity);
+        bar.setMax(max - min);
+        bar.setProgress(prefs(activity).getInt(key, fallback) - min);
+        bar.setPadding(pad, pad / 2, pad, pad / 2);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+
+            @Override
+            public void onProgressChanged(SeekBar s, int value, boolean user) {
+                prefs(activity).edit().putInt(key, value + min).apply();
+            }
+        });
+        body.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+    }
+
     private static TextView row(Activity activity, LinearLayout list, String label, int color, int card) {
         float dp = activity.getResources().getDisplayMetrics().density;
         TextView row = new TextView(activity);
@@ -280,7 +388,7 @@ final class Weather {
                     String label = r.optString("name") + "\n" + r.optString("admin1") + ", "
                             + r.optString("country");
                     row(activity, list, label, text, card).setOnClickListener(v -> {
-                        prefs(activity).edit().clear()
+                        prefs(activity).edit().remove("text").remove("time")
                                 .putString("lat", r.optString("latitude"))
                                 .putString("lon", r.optString("longitude")).apply();
                         asked = 0;
