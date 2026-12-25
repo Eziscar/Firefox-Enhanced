@@ -12,6 +12,8 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Icon;
 import android.os.Build;
@@ -82,13 +84,18 @@ public final class LiveAlerts {
                 }
                 if (download) {
                     decorate(kind, style);
-                    builder.setContentTitle(bold(title.toString()));
+                    String left = "";
                     if (!unknown) {
                         int percent = (int) (extras.getInt(Notification.EXTRA_PROGRESS) * 100L / max);
-                        percent = Math.max(0, Math.min(100, percent));
-                        builder.setContentText(percent + "%" + remaining(title.toString(), percent));
+                        left = remaining(title.toString(), Math.max(0, Math.min(100, percent)));
                     }
-                    if (size != null) builder.setSubText(size);
+                    if (Notification.CATEGORY_PROGRESS.equals(made.category)) {
+                        // The dots move on each progress update.
+                        int dots = (int) (SystemClock.uptimeMillis() / 400 % 3) + 1;
+                        builder.setContentTitle(bold("Downloading" + "...".substring(0, dots)));
+                        builder.setContentText(title);
+                        builder.setSubText(size == null ? left.replace(" · ", "") : size + left);
+                    }
                 }
                 builder.setStyle((Notification.Style) style);
             } else if (made.visibility == Notification.VISIBILITY_SECRET) {
@@ -162,13 +169,21 @@ public final class LiveAlerts {
         return " · " + left + " remaining";
     }
 
-    /** The round handle at the end of the progress bar. */
+    /**
+     * The glowing handle of the progress bar. Live Alerts draws it a little high, so the dot
+     * sits below the middle of the picture.
+     */
     private static Bitmap dot() {
-        Bitmap made = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888);
+        Bitmap made = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(made);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setShader(new RadialGradient(48, 68, 28,
+                new int[] {0xFFFFFFFF, 0xB0FFFFFF, 0x00FFFFFF},
+                new float[] {0f, 0.65f, 1f}, Shader.TileMode.CLAMP));
+        canvas.drawCircle(48, 68, 28, paint);
+        paint.setShader(null);
         paint.setColor(Color.WHITE);
-        canvas.drawCircle(24, 24, 16, paint);
+        canvas.drawCircle(48, 68, 18, paint);
         return made;
     }
 

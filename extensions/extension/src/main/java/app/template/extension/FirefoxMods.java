@@ -70,7 +70,6 @@ public final class FirefoxMods {
     private static final String CORNER_STYLE = "corner_style";
     private static final String SCROLL = "scroll";
     private static final String SPACING = "spacing";
-    private static final String HOME = "home_offset";
 
     private static final String[] SHAPES = {"Pill", "Rounded", "Soft square", "Off (normal Firefox bar)"};
     private static final int[] CORNERS_DP = {40, 20, 10, 0};
@@ -176,7 +175,6 @@ public final class FirefoxMods {
                 boolean moved = cards(activity, root);
                 Weather.update(activity, root);
                 style(activity, root);
-                moveHome(activity, root);
                 // Skip a frame with full-width rows, so they never visibly jump into place.
                 return !moved;
             });
@@ -279,15 +277,6 @@ public final class FirefoxMods {
     }
 
     /** Opening screen choices have their own group in Firefox, which our fourth one isn't in. */
-    /** Moves the homepage (logo, search bar, shortcuts) up or down. */
-    private static void moveHome(Activity activity, View root) {
-        View home = find(activity, root, "homepageView");
-        if (home == null) return;
-        float wanted = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).getInt(HOME, 0)
-                * activity.getResources().getDisplayMetrics().density;
-        if (home.getTranslationY() != wanted) home.setTranslationY(wanted);
-    }
-
     /** True if another row of this list has one of Firefox's other opening screen titles. */
     private static boolean openingScreen(Activity activity, View row) {
         if (!(row.getParent() instanceof ViewGroup)) return false;
@@ -1022,10 +1011,6 @@ public final class FirefoxMods {
                 names = new String[] {"Compact", "Cozy", "Normal", "Comfortable", "Spacious"};
                 values = new int[] {0, 4, 1, 2, 3};
                 fallback = 1;
-            } else if (key.equals(HOME)) {
-                title = "Move homepage (up / down)";
-                min = -100;
-                max = 200;
             } else {
                 finish();
                 return;
@@ -1040,7 +1025,7 @@ public final class FirefoxMods {
             layout.setPadding(pad, pad / 2, pad, 0);
             final Preview preview = new Preview(context, prefs);
             // The browser drawing says nothing about spacing.
-            if (!key.equals(SPACING) && !key.equals(HOME)) {
+            if (!key.equals(SPACING)) {
                 layout.addView(preview, new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, (int) (180 * dp)));
             }
