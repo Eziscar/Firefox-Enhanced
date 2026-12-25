@@ -463,6 +463,23 @@ val pillAndWallpaperPatch = patch(
             }
         }
 
+        // Slider that moves the homepage, under the search bar location setting if found.
+        document("res/xml/home_preferences.xml").use { xml ->
+            val root = xml.documentElement
+            val row = root.addRow(xml, "home_offset", "Homepage position",
+                "Move the logo, search bar and shortcuts up or down")
+            val all = root.getElementsByTagName("*")
+            val search = Regex("search.*(location|position)|(location|position).*search")
+            var anchor = (0 until all.length).map { all.item(it) as Element }.firstOrNull {
+                search.containsMatchIn(
+                    (it.getAttribute("android:key") + " " + it.getAttribute("android:title")).lowercase(),
+                )
+            } ?: return@use
+            // Go below the whole group of choices.
+            if (anchor.parentNode !== root) anchor = anchor.parentNode as Element
+            anchor.parentNode.insertBefore(row, anchor.nextSibling)
+        }
+
         // An icon on every settings row that has none, so all titles line up.
         val files = listDecodableFiles("res/**")
         val drawables = files.filter { it.startsWith("res/drawable") }
