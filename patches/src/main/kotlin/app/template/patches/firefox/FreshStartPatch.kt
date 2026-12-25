@@ -55,7 +55,7 @@ val freshStartPatch = patch(
             // Same kind of row as the other three, so it gets the same radio button.
             val row = xml.createElement(last.tagName)
             row.setAttribute("android:key", "fxmods_fresh_start")
-            row.setAttribute("android:title", "New tab, close previous tabs")
+            row.setAttribute("android:title", "Fresh start")
             row.setAttribute("android:defaultValue", "false")
             row.setAppAttribute("iconSpaceReserved", "true")
             last.parentNode.appendChild(row)
