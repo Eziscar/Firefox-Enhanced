@@ -28,6 +28,7 @@ import android.view.ViewGroup;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.HashMap;
 
 /** Turns Firefox's ongoing notifications into Android Live Updates. */
 public final class LiveAlerts {
@@ -58,10 +59,9 @@ public final class LiveAlerts {
             boolean download = DOWNLOADS.equals(made.getChannelId());
             CharSequence size = extras.getCharSequence(Notification.EXTRA_TEXT);
             if (download) {
-                builder.setColor(ACCENT);
-                // Solid shapes stay readable in the minimized alert, unlike a thin arrow.
-                builder.setSmallIcon(Icon.createWithBitmap(badge(Color.WHITE, 0)));
-                builder.setLargeIcon(badge(ACCENT, Color.WHITE));
+                // A plain arrow, with no colored circle or large picture.
+                builder.setSmallIcon(Icon.createWithBitmap(arrow()));
+                builder.setLargeIcon((Icon) null);
                 if (Notification.CATEGORY_PROGRESS.equals(made.category)) openOnTap(builder);
             }
 
@@ -82,10 +82,12 @@ public final class LiveAlerts {
                 }
                 if (download) {
                     decorate(kind, style);
-                    // The dots move on each progress update.
-                    int dots = (int) (SystemClock.uptimeMillis() / 400 % 3) + 1;
-                    builder.setContentTitle(bold("Downloading" + "...".substring(0, dots)));
-                    builder.setContentText(title);
+                    builder.setContentTitle(bold(title.toString()));
+                    if (!unknown) {
+                        int percent = (int) (extras.getInt(Notification.EXTRA_PROGRESS) * 100L / max);
+                        percent = Math.max(0, Math.min(100, percent));
+                        builder.setContentText(percent + "%" + remaining(title.toString(), percent));
+                    }
                     if (size != null) builder.setSubText(size);
                 }
                 builder.setStyle((Notification.Style) style);
@@ -121,26 +123,43 @@ public final class LiveAlerts {
         return made;
     }
 
-    /** A filled circle with a thick down arrow. An arrow color of 0 cuts the arrow out. */
-    private static Bitmap badge(int circle, int arrow) {
+    /** A compact download arrow. */
+    private static Bitmap arrow() {
         Bitmap made = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(made);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(circle);
-        canvas.drawCircle(48, 48, 48, paint);
-        if (arrow == 0) paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
-        else paint.setColor(arrow);
+        paint.setColor(Color.WHITE);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(11);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
         Path path = new Path();
-        path.moveTo(39, 18);
-        path.lineTo(57, 18);
-        path.lineTo(57, 46);
-        path.lineTo(74, 46);
-        path.lineTo(48, 74);
-        path.lineTo(22, 46);
-        path.lineTo(39, 46);
-        path.close();
+        path.moveTo(48, 16);
+        path.lineTo(48, 78);
+        path.moveTo(22, 52);
+        path.lineTo(48, 78);
+        path.lineTo(74, 52);
         canvas.drawPath(path, paint);
         return made;
+    }
+
+    /** Per file: {when we first saw it, percent then, last update}. */
+    private static final HashMap<String, long[]> SEEN = new HashMap<>();
+
+    /** Time left, judged from how fast the percentage has been rising. */
+    private static synchronized String remaining(String file, int percent) {
+        long now = SystemClock.uptimeMillis();
+        long[] start = SEEN.get(file);
+        // Start over after a pause or a restart.
+        if (start == null || percent < start[1] || now - start[2] > 5000) {
+            SEEN.put(file, new long[] {now, percent, now});
+            return "";
+        }
+        start[2] = now;
+        if (percent <= start[1] || percent >= 100) return "";
+        long seconds = (now - start[0]) * (100 - percent) / (percent - start[1]) / 1000 + 1;
+        String left = seconds < 60 ? seconds + " sec" : (seconds + 59) / 60 + " min";
+        return " · " + left + " remaining";
     }
 
     /** The round handle at the end of the progress bar. */
@@ -149,9 +168,7 @@ public final class LiveAlerts {
         Canvas canvas = new Canvas(made);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(Color.WHITE);
-        canvas.drawCircle(24, 24, 18, paint);
-        paint.setColor(ACCENT);
-        canvas.drawCircle(24, 24, 11, paint);
+        canvas.drawCircle(24, 24, 16, paint);
         return made;
     }
 

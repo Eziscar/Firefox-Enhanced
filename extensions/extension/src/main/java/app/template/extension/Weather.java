@@ -100,7 +100,8 @@ final class Weather {
             shape.setCornerRadius(radius);
         }
         home.getLocationInWindow(at);
-        float y = Math.max(at[1], top) - base[1] + (15 + look.getInt("down", 0)) * dp;
+        // The pill stays put when the homepage is moved.
+        float y = Math.max(at[1] - Math.round(home.getTranslationY()), top) - base[1] + (15 + look.getInt("down", 0)) * dp;
         float room = Math.max(0, home.getWidth() - pill.getWidth() - 16 * dp);
         float x = at[0] - base[0] + 8 * dp + room * look.getInt("across", 0) / 100f;
         if (pill.getTranslationX() != x) pill.setTranslationX(x);

@@ -70,6 +70,7 @@ public final class FirefoxMods {
     private static final String CORNER_STYLE = "corner_style";
     private static final String SCROLL = "scroll";
     private static final String SPACING = "spacing";
+    private static final String HOME = "home_offset";
 
     private static final String[] SHAPES = {"Pill", "Rounded", "Soft square", "Off (normal Firefox bar)"};
     private static final int[] CORNERS_DP = {40, 20, 10, 0};
@@ -175,6 +176,7 @@ public final class FirefoxMods {
                 boolean moved = cards(activity, root);
                 Weather.update(activity, root);
                 style(activity, root);
+                moveHome(activity, root);
                 // Skip a frame with full-width rows, so they never visibly jump into place.
                 return !moved;
             });
@@ -277,6 +279,32 @@ public final class FirefoxMods {
     }
 
     /** Opening screen choices have their own group in Firefox, which our fourth one isn't in. */
+    /** Moves the homepage (logo, search bar, shortcuts) up or down. */
+    private static void moveHome(Activity activity, View root) {
+        View home = find(activity, root, "homepageView");
+        if (home == null) return;
+        float wanted = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).getInt(HOME, 0)
+                * activity.getResources().getDisplayMetrics().density;
+        if (home.getTranslationY() != wanted) home.setTranslationY(wanted);
+    }
+
+    /** True if another row of this list has one of Firefox's other opening screen titles. */
+    private static boolean openingScreen(Activity activity, View row) {
+        if (!(row.getParent() instanceof ViewGroup)) return false;
+        ViewGroup list = (ViewGroup) row.getParent();
+        String last = text(activity, "opening_screen_last_tab");
+        String later = text(activity, "opening_screen_after_four_hours_of_inactivity");
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View title = find(activity, list.getChildAt(i), "title");
+            if (!(title instanceof TextView)) continue;
+            String shown = ((TextView) title).getText().toString();
+            if (shown.equals(last) || shown.equals(later) || shown.equals(FreshStart.TITLE)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static void radio(Activity activity, View row) {
         View button = find(activity, row, "radio_button");
         View title = find(activity, row, "title");
@@ -293,6 +321,8 @@ public final class FirefoxMods {
             if (name != null && name.contentEquals(shown)) key = choice[1];
         }
         if (key == null) return;
+        // The toolbar shortcut list also has a "Homepage" choice. Leave that one alone.
+        if (key.equals("pref_key_start_on_home_always") && !openingScreen(activity, row)) return;
         SharedPreferences prefs =
                 activity.getSharedPreferences("fenix_preferences", Activity.MODE_PRIVATE);
         if (!prefs.contains(key)) return;
@@ -480,17 +510,19 @@ public final class FirefoxMods {
         int parent = ((View) bar.getParent()).getWidth();
 
 
+        boolean floating = CORNERS_DP[shape] > 0;
+        // Firefox's containers are only as big as its own bar, and cut off the moved one.
+        // This runs every frame, because Firefox can turn the cutting back on.
+        for (View v = bar; floating && v.getParent() instanceof ViewGroup; v = (View) v.getParent()) {
+            ViewGroup holder = (ViewGroup) v.getParent();
+            if (holder.getClipChildren()) holder.setClipChildren(false);
+            if (holder.getClipToPadding()) holder.setClipToPadding(false);
+        }
+
         String wanted = shape + "," + width + "," + extra + "," + gap + "," + look + "," + parent;
         if (wanted.equals(APPLIED.get(bar))) return;
         APPLIED.put(bar, wanted);
 
-        boolean floating = CORNERS_DP[shape] > 0;
-        // Firefox's containers are only as big as its own bar, and cut off the moved one.
-        for (View v = bar; floating && v.getParent() instanceof ViewGroup; v = (View) v.getParent()) {
-            ViewGroup holder = (ViewGroup) v.getParent();
-            holder.setClipChildren(false);
-            holder.setClipToPadding(false);
-        }
         float density = activity.getResources().getDisplayMetrics().density;
         final float radius = CORNERS_DP[shape] * density;
         bar.setOutlineProvider(new ViewOutlineProvider() {
@@ -507,7 +539,9 @@ public final class FirefoxMods {
         margins.leftMargin = margins.rightMargin = floating ? parent * (100 - width) / 200 : 0;
         margins.bottomMargin = floating ? (int) (gap * density) : 0;
         int change = (int) (extra * density);
-        margins.height = change == 0 ? ViewGroup.LayoutParams.WRAP_CONTENT : HEIGHTS.get(bar) + change;
+        // A floating bar keeps its full height, even where Firefox's container is smaller.
+        margins.height = !floating && change == 0
+                ? ViewGroup.LayoutParams.WRAP_CONTENT : HEIGHTS.get(bar) + change;
         // Keep the buttons in the middle of a taller bar. A shorter bar centers them itself, and
         // moving its contents up would leave an empty strip that cuts off the rounded bottom.
         if (bar instanceof ViewGroup && ((ViewGroup) bar).getChildCount() > 0) {
@@ -988,6 +1022,10 @@ public final class FirefoxMods {
                 names = new String[] {"Compact", "Cozy", "Normal", "Comfortable", "Spacious"};
                 values = new int[] {0, 4, 1, 2, 3};
                 fallback = 1;
+            } else if (key.equals(HOME)) {
+                title = "Move homepage (up / down)";
+                min = -100;
+                max = 200;
             } else {
                 finish();
                 return;
@@ -1002,7 +1040,7 @@ public final class FirefoxMods {
             layout.setPadding(pad, pad / 2, pad, 0);
             final Preview preview = new Preview(context, prefs);
             // The browser drawing says nothing about spacing.
-            if (!key.equals(SPACING)) {
+            if (!key.equals(SPACING) && !key.equals(HOME)) {
                 layout.addView(preview, new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, (int) (180 * dp)));
             }
