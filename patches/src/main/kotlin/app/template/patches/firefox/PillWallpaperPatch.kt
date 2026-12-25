@@ -37,6 +37,79 @@ private val WALLPAPER_ICON = """<?xml version="1.0" encoding="utf-8"?>
 </vector>
 """
 
+// Used in order when no matching icon is free.
+private val SPARE_ICONS = listOf(
+    "mozac_ic_settings_24",
+    "mozac_ic_globe_24",
+    "mozac_ic_lock_24",
+    "mozac_ic_key_24",
+    "mozac_ic_shield_24",
+    "mozac_ic_star_fill_24",
+    "mozac_ic_bookmark_24",
+    "mozac_ic_history_24",
+    "mozac_ic_clock_24",
+    "mozac_ic_tab_24",
+    "mozac_ic_home_24",
+    "mozac_ic_search_24",
+    "mozac_ic_share_24",
+    "mozac_ic_download_24",
+    "mozac_ic_link_24",
+    "mozac_ic_image_24",
+    "mozac_ic_pin_24",
+    "mozac_ic_delete_24",
+    "mozac_ic_notification_24",
+    "mozac_ic_translate_24",
+    "mozac_ic_login_24",
+    "mozac_ic_credit_card_24",
+    "mozac_ic_accessibility_24",
+    "mozac_ic_tool_24",
+    "mozac_ic_extension_24",
+    "mozac_ic_information_24",
+    "mozac_ic_help_24",
+    "mozac_ic_warning_24",
+    "mozac_ic_grid_add_24",
+    "mozac_ic_folder_24",
+    "mozac_ic_add_24",
+    "mozac_ic_edit_24",
+    "mozac_ic_sync_24",
+    "mozac_ic_cloud_24",
+    "mozac_ic_device_mobile_24",
+    "mozac_ic_reading_list_24",
+    "mozac_ic_private_mode_24",
+    "mozac_ic_data_clearance_24",
+    "mozac_ic_lightning_24",
+    "mozac_ic_night_mode_24",
+    "mozac_ic_sun_24",
+    "mozac_ic_camera_24",
+    "mozac_ic_microphone_24",
+    "mozac_ic_qr_code_24",
+    "mozac_ic_print_24",
+    "mozac_ic_save_24",
+    "mozac_ic_email_mask_24",
+    "mozac_ic_sparkle_24",
+    "mozac_ic_sliders_24",
+    "mozac_ic_top_24",
+    "mozac_ic_bottom_24",
+    "mozac_ic_back_24",
+    "mozac_ic_forward_24",
+    "mozac_ic_external_link_24",
+    "mozac_ic_experiments_24",
+    "mozac_ic_quality_24",
+    "mozac_ic_broken_lock_24",
+    "mozac_ic_checkmark_24",
+    "mozac_ic_play_24",
+    "mozac_ic_pause_24",
+    "mozac_ic_stop_24",
+    "mozac_ic_zoom_in_24",
+    "mozac_ic_text_size_24",
+    "mozac_ic_app_menu_24",
+    "mozac_ic_ellipsis_vertical_24",
+    "mozac_ic_whats_new_24",
+    "mozac_ic_collection_24",
+    "mozac_ic_document_24",
+    "mozac_ic_kebab_24",
+)
+
 private val ICONS = listOf(
     "wallpaper" to listOf("mozac_ic_image_24"),
     "sponsored" to listOf("mozac_ic_star_fill_24", "mozac_ic_star_24"),
@@ -147,18 +220,23 @@ val pillAndWallpaperPatch = patch(
         // Bar options, in Settings > Customize.
         document("res/xml/customization_preferences.xml").use { xml ->
             val category = xml.createElement("androidx.preference.PreferenceCategory").apply {
-                setAttribute("android:title", "Floating navigation bar")
+                setAttribute("android:title", "Navigation bar")
                 setAttribute("android:layout", "@layout/preference_cat_style")
             }
             category.addRow(xml, "shape", "Shape", "Pill, rounded, soft square or off")
             category.addRow(xml, "width", "Width", "How wide the floating bar is")
             category.addRow(xml, "height", "Height", "Make the bar taller or shorter")
             category.addRow(xml, "bottom_gap", "Bottom gap", "Distance from the bottom of the screen")
-            category.addRow(xml, "corners", "Address bar corner size", "Roundness of the address bar")
-            category.addRow(xml, "corner_style", "Address bar design", "Default or rounded corners")
-            category.addRow(xml, "scroll", "When scrolling", "Keep, hide, or keep a curved status bar")
             category.addRow(xml, "style", "Style", "Solid or tinted")
             xml.documentElement.appendChild(category)
+            val address = xml.createElement("androidx.preference.PreferenceCategory").apply {
+                setAttribute("android:title", "Address bar")
+                setAttribute("android:layout", "@layout/preference_cat_style")
+            }
+            address.addRow(xml, "corners", "Address bar corner size", "Roundness of the address bar")
+            address.addRow(xml, "corner_style", "Address bar design", "Default or rounded corners")
+            address.addRow(xml, "scroll", "When scrolling", "Keep, hide, or keep a curved status bar")
+            xml.documentElement.appendChild(address)
         }
 
         // Pages open in place, with no sliding.
@@ -186,6 +264,28 @@ val pillAndWallpaperPatch = patch(
                 .forEach { it.setAttribute("android:layout", "@layout/fxmods_hidden") }
         }
 
+        // Split the long General list into smaller categories.
+        document("res/xml/preferences.xml").use { xml ->
+            fun find(key: String) = xml.documentElement.getElementsByTagName("*").let { all ->
+                (0 until all.length).map { all.item(it) as Element }
+                    .firstOrNull { it.getAttribute("android:key").endsWith("/pref_key_$key") }
+            }
+            val general = find("passwords")?.parentNode as? Element ?: return@use
+            val after = general.nextSibling
+            listOf(
+                "Passwords and payments" to listOf("passwords", "email_masks", "credit_cards"),
+                "Language and accessibility" to listOf("accessibility", "language", "translation"),
+                "Extras" to listOf("page_summaries", "ai_controls", "import_bookmarks", "make_default_browser"),
+            ).forEach { (title, keys) ->
+                val group = xml.createElement("androidx.preference.PreferenceCategory")
+                group.setAttribute("android:title", title)
+                group.setAttribute("android:layout", "@layout/preference_cat_style")
+                keys.mapNotNull { find(it) }.filter { it.parentNode === general }
+                    .forEach { group.appendChild(it) }
+                general.parentNode.insertBefore(group, after)
+            }
+        }
+
         // Icon of the wallpaper row.
         resourceFile("res/drawable/fxmods_ic_wallpaper.xml", false).apply {
             parentFile!!.mkdirs()
@@ -197,14 +297,14 @@ val pillAndWallpaperPatch = patch(
             val root = xml.documentElement
             val row = root.addRow(xml, "wallpaper", "Your photo", "Use your own picture as wallpaper")
             row.setAttribute("android:icon", "@drawable/fxmods_ic_wallpaper")
-            val toggle = xml.createElement("androidx.preference.SwitchPreference").apply {
-                setAttribute("android:key", "fxmods_weather")
-                setAttribute("android:title", "Weather pill")
-                setAttribute("android:summary", "Show the weather on the home screen")
-                setAttribute("android:defaultValue", "true")
+            val built = (0 until root.getElementsByTagName("*").length)
+                .map { root.getElementsByTagName("*").item(it) as Element }
+                .firstOrNull { it.getAttribute("android:key").endsWith("/pref_key_show_homepage_weather_widget") }
+            val menu = root.addRow(xml, "weather_pill", "Weather pill", "Pill, position, shape and city")
+            if (built != null) {
+                built.setAttribute("android:layout", "@layout/fxmods_hidden")
+                built.parentNode.insertBefore(menu, built)
             }
-            root.appendChild(toggle)
-            root.addRow(xml, "weather_city", "Weather city", "City for the weather pill")
             // Put it right after Firefox's own Wallpapers row.
             val all = root.getElementsByTagName("*")
             val wallpapers = (0 until all.length).map { all.item(it) as Element }
@@ -226,19 +326,24 @@ val pillAndWallpaperPatch = patch(
         files.filter { it.startsWith("res/xml") && it.endsWith("preferences.xml") }.forEach { path ->
             document(path).use { xml ->
                 val all = xml.documentElement.getElementsByTagName("*")
+                val used = mutableSetOf<String>()
+                val spare = SPARE_ICONS.filter { it in drawables }
                 for (i in 0 until all.length) {
                     val row = all.item(i) as Element
                     if (row.tagName.endsWith("PreferenceCategory") || row.tagName.endsWith("PreferenceScreen")) continue
                     if (!row.hasAttribute("android:title") && !row.hasAttribute("android:key")) continue
-                    if (row.hasAttribute("android:icon") || row.hasAttribute("app:icon")) continue
+                    val name = if (row.hasAttribute("app:icon")) "app:icon" else "android:icon"
+                    val own = row.getAttribute(name)
+                    // Keep an icon Firefox chose, unless another row on this page already has it.
+                    if (own.isNotEmpty() && used.add(own.substringAfter('/'))) continue
                     row.removeAttribute("app:iconSpaceReserved")
                     row.removeAttribute("android:iconSpaceReserved")
                     val text = (row.getAttribute("android:key") + " " + row.getAttribute("android:title")).lowercase()
-                    val icon = ICONS.filter { (word, _) -> word in text }
-                        .flatMap { it.second }
-                        .firstOrNull { it in drawables }
+                    val matches = ICONS.filter { (word, _) -> word in text }.flatMap { it.second }
+                    val icon = (matches + spare).firstOrNull { it in drawables && it !in used }
                         ?: "fxmods_ic_default"
-                    row.setAttribute("android:icon", "@drawable/$icon")
+                    used.add(icon)
+                    row.setAttribute(name, "@drawable/$icon")
                 }
             }
         }
