@@ -296,7 +296,7 @@ val pillAndWallpaperPatch = patch(
                         .filter { it.tagName.endsWith("PreferenceCategory") }
                         .forEach {
                             it.removeAttribute("android:iconSpaceReserved")
-                            it.setAttribute("app:iconSpaceReserved", "false")
+                            it.setAppAttribute("iconSpaceReserved", "false")
                         }
                 }
             }
@@ -325,7 +325,7 @@ val pillAndWallpaperPatch = patch(
                 if ("pref_key_account" in keys) return@forEachIndexed
                 val shown = if ("pref_key_addons" in keys || "pref_key_about" in keys) 2 else 3
                 if (!group.hasAttribute("android:key")) group.setAttribute("android:key", "fxmods_group_$index")
-                group.setAttribute("app:initialExpandedChildrenCount", shown.toString())
+                group.setAppAttribute("initialExpandedChildrenCount", shown.toString())
             }
         }
 
@@ -425,12 +425,24 @@ val pillAndWallpaperPatch = patch(
     }
 }
 
+/**
+ * Sets an app: attribute. Firefox's built XML files only declare the "app" prefix
+ * if they already use it, so declare it first or Morphe fails with "Undefined Prefix: app".
+ */
+internal fun Element.setAppAttribute(name: String, value: String) {
+    val root = ownerDocument.documentElement
+    if (!root.hasAttribute("xmlns:app")) {
+        root.setAttribute("xmlns:app", "http://schemas.android.com/apk/res-auto")
+    }
+    setAttribute("app:$name", value)
+}
+
 /** Adds a settings row that opens one of the option dialogs. */
 private fun Element.addRow(xml: Document, option: String, title: String, summary: String): Element {
     val row = xml.createElement("androidx.preference.Preference")
     row.setAttribute("android:title", title)
     row.setAttribute("android:summary", summary)
-    row.setAttribute("app:iconSpaceReserved", "false")
+    row.setAppAttribute("iconSpaceReserved", "false")
     val intent = xml.createElement("intent")
     intent.setAttribute("android:action", option)
     intent.setAttribute("android:targetPackage", "org.mozilla.firefox")
