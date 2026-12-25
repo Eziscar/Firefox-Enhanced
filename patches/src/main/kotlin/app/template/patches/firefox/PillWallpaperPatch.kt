@@ -156,9 +156,7 @@ val pillAndWallpaperPatch = patch(
             category.addRow(xml, "corners", "Address bar corner size", "Roundness of the address bar")
             category.addRow(xml, "corner_style", "Address bar design", "Default or rounded corners")
             category.addRow(xml, "scroll", "When scrolling", "Keep, hide, or keep a curved status bar")
-            category.addRow(xml, "style", "Style", "Solid, tinted or glass look")
-            category.addRow(xml, "transparency", "Transparency", "Fade the bar while browsing")
-            category.addRow(xml, "weather_city", "Weather city", "City for the home screen weather pill")
+            category.addRow(xml, "style", "Style", "Solid or tinted")
             xml.documentElement.appendChild(category)
         }
 
@@ -173,6 +171,14 @@ val pillAndWallpaperPatch = patch(
             val root = xml.documentElement
             val row = root.addRow(xml, "wallpaper", "Your photo", "Use your own picture as wallpaper")
             row.setAttribute("android:icon", "@drawable/fxmods_ic_wallpaper")
+            val toggle = xml.createElement("androidx.preference.SwitchPreference").apply {
+                setAttribute("android:key", "fxmods_weather")
+                setAttribute("android:title", "Weather pill")
+                setAttribute("android:summary", "Show the weather on the home screen")
+                setAttribute("android:defaultValue", "true")
+            }
+            root.appendChild(toggle)
+            root.addRow(xml, "weather_city", "Weather city", "City for the weather pill")
             // Put it right after Firefox's own Wallpapers row.
             val all = root.getElementsByTagName("*")
             val wallpapers = (0 until all.length).map { all.item(it) as Element }
