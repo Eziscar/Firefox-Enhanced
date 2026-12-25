@@ -69,6 +69,7 @@ public final class FirefoxMods {
     private static final String CORNERS = "corners";
     private static final String CORNER_STYLE = "corner_style";
     private static final String SCROLL = "scroll";
+    private static final String SPACING = "spacing";
 
     private static final String[] SHAPES = {"Pill", "Rounded", "Soft square", "Off (normal Firefox bar)"};
     private static final int[] CORNERS_DP = {40, 20, 10, 0};
@@ -210,6 +211,7 @@ public final class FirefoxMods {
         Arrays.sort(rows, (a, b) -> Integer.compare(a.getTop(), b.getTop()));
 
         float dp = activity.getResources().getDisplayMetrics().density;
+        int level = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).getInt(SPACING, 1);
         boolean night = (activity.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         int color = themed(activity, night ? android.R.color.system_neutral1_800
@@ -221,7 +223,7 @@ public final class FirefoxMods {
             if (!row.isClickable() || !(row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) {
                 continue;
             }
-            advanced(activity, row);
+            rename(activity, row);
             // At the edge of the screen the neighbour may exist but not be attached yet.
             boolean first = i == 0 ? !list.canScrollVertically(-1) : !rows[i - 1].isClickable();
             boolean last = i == rows.length - 1 ? !list.canScrollVertically(1)
@@ -231,7 +233,7 @@ public final class FirefoxMods {
             float[] radii = {t, t, t, t, b, b, b, b};
             // Inset the card inside the row. The row itself never moves, so nothing slides.
             int side = (int) (12 * dp), gap = (int) (2 * dp);
-            String wanted = t + "," + b + "," + color;
+            String wanted = t + "," + b + "," + color + "," + level;
             Drawable old = CARDS.get(row);
             if (old != null && row.getBackground() == old) {
                 // Only repaint the existing card. A new background would force a new layout.
@@ -239,6 +241,7 @@ public final class FirefoxMods {
                     GradientDrawable card = CARD_SHAPES.get(row);
                     card.setColor(color);
                     card.setCornerRadii(radii);
+                    space(row, PADDING.get(row), level, side, gap, dp);
                     CARD_STATE.put(row, wanted);
                 }
                 continue;
@@ -262,7 +265,7 @@ public final class FirefoxMods {
             InsetDrawable background = new InsetDrawable(new RippleDrawable(
                     ColorStateList.valueOf(0x33888888), card, null), side, 0, side, gap);
             row.setBackground(background);
-            row.setPadding(pad[0] + side, pad[1], pad[2] + side, pad[3] + gap);
+            space(row, pad, level, side, gap, dp);
             CARD_STATE.put(row, wanted);
             CARD_SHAPES.put(row, card);
             CARDS.put(row, background);
@@ -272,21 +275,73 @@ public final class FirefoxMods {
         return STYLED.put(list, true) == null && moved;
     }
 
-    /** Gives the "More" row of the Advanced category its own name and icon. */
-    private static void advanced(Activity activity, View row) {
+    /** Extra space above and below each row: compact, normal, comfortable, spacious. */
+    private static final int[] SPACING_DP = {-6, 0, 4, 9};
+    /** Per row: its own minimum height, then the top and bottom padding of each child. */
+    private static final WeakHashMap<View, int[]> SIZES = new WeakHashMap<>();
+
+    private static void space(View row, int[] pad, int level, int side, int gap, float dp) {
+        int extra = (int) (SPACING_DP[level] * dp);
+        int more = Math.max(0, extra), less = Math.min(0, extra);
+        row.setPadding(pad[0] + side, pad[1] + more, pad[2] + side, pad[3] + gap + more);
+        if (!(row instanceof ViewGroup)) return;
+        ViewGroup group = (ViewGroup) row;
+        int[] own = SIZES.get(row);
+        if (own == null || own.length != 1 + 2 * group.getChildCount()) {
+            own = new int[1 + 2 * group.getChildCount()];
+            own[0] = row.getMinimumHeight();
+            for (int i = 0; i < group.getChildCount(); i++) {
+                own[1 + 2 * i] = group.getChildAt(i).getPaddingTop();
+                own[2 + 2 * i] = group.getChildAt(i).getPaddingBottom();
+            }
+            SIZES.put(row, own);
+        }
+        // Compact takes space from inside the row, keeping it big enough to tap.
+        if (own[0] > 0) {
+            row.setMinimumHeight(Math.max(Math.min(own[0], (int) (44 * dp)), own[0] + 2 * less));
+        }
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            int top = own[1 + 2 * i], bottom = own[2 + 2 * i], least = (int) (4 * dp);
+            child.setPadding(child.getPaddingLeft(), Math.max(Math.min(top, least), top + less),
+                    child.getPaddingRight(), Math.max(Math.min(bottom, least), bottom + less));
+        }
+    }
+
+    /** Gives the "More" rows of Advanced and About their own names and icons. */
+    private static void rename(Activity activity, View row) {
         View title = row.findViewById(android.R.id.title);
         View summary = row.findViewById(android.R.id.summary);
         if (!(title instanceof TextView) || !(summary instanceof TextView)) return;
         String more = text(activity, "expand_button_title");
-        String hidden = text(activity, "preferences_link_sharing");
+        if (more == null || !more.contentEquals(((TextView) title).getText())) return;
         // The row's (invisible) summary lists what is hidden behind it.
-        if (more == null || hidden == null || !more.contentEquals(((TextView) title).getText())
-                || !((TextView) summary).getText().toString().contains(hidden)) return;
-        ((TextView) title).setText("Advanced");
+        String hidden = ((TextView) summary).getText().toString();
+        String name, picture;
+        if (lists(activity, hidden, "preferences_debug_settings", "preferences_nimbus_experiments")) {
+            name = "Developer settings";
+            picture = "fxmods_ic_developer";
+        } else if (lists(activity, hidden, "preferences_open_links_in_apps",
+                "preferences_remote_debugging", "preferences_enable_gecko_logs",
+                "preferences_local_network_access", "preferences_link_sharing")) {
+            name = "Advanced";
+            picture = "fxmods_ic_advanced";
+        } else {
+            return;
+        }
+        ((TextView) title).setText(name);
         View icon = row.findViewById(android.R.id.icon);
         int drawable = activity.getResources()
-                .getIdentifier("fxmods_ic_advanced", "drawable", activity.getPackageName());
+                .getIdentifier(picture, "drawable", activity.getPackageName());
         if (icon instanceof ImageView && drawable != 0) ((ImageView) icon).setImageResource(drawable);
+    }
+
+    private static boolean lists(Activity activity, String hidden, String... names) {
+        for (String name : names) {
+            String title = text(activity, name);
+            if (title != null && hidden.contains(title)) return true;
+        }
+        return false;
     }
 
     private static String text(Activity activity, String name) {
@@ -364,6 +419,12 @@ public final class FirefoxMods {
         APPLIED.put(bar, wanted);
 
         boolean floating = CORNERS_DP[shape] > 0;
+        // Firefox's containers are only as big as its own bar, and cut off the moved one.
+        for (View v = bar; floating && v.getParent() instanceof ViewGroup; v = (View) v.getParent()) {
+            ViewGroup holder = (ViewGroup) v.getParent();
+            holder.setClipChildren(false);
+            holder.setClipToPadding(false);
+        }
         float density = activity.getResources().getDisplayMetrics().density;
         final float radius = CORNERS_DP[shape] * density;
         bar.setOutlineProvider(new ViewOutlineProvider() {
@@ -851,6 +912,10 @@ public final class FirefoxMods {
                 title = "Address bar corner size";
                 max = 40;
                 fallback = 24;
+            } else if (key.equals(SPACING)) {
+                title = "Settings spacing";
+                names = new String[] {"Compact", "Normal", "Comfortable", "Spacious"};
+                fallback = 1;
             } else {
                 finish();
                 return;
@@ -864,8 +929,11 @@ public final class FirefoxMods {
             int pad = (int) (20 * dp);
             layout.setPadding(pad, pad / 2, pad, 0);
             final Preview preview = new Preview(context, prefs);
-            layout.addView(preview, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, (int) (180 * dp)));
+            // The browser drawing says nothing about spacing.
+            if (!key.equals(SPACING)) {
+                layout.addView(preview, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, (int) (180 * dp)));
+            }
 
             if (names != null) {
                 RadioGroup group = new RadioGroup(context);
