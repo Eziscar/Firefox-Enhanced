@@ -1,5 +1,7 @@
 package app.template.patches.firefox
 
+import app.morphe.patcher.Fingerprint
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.ApkFileType
 import app.morphe.patcher.patch.AppTarget
@@ -9,7 +11,10 @@ import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
+import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction35c
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction3rc
@@ -21,6 +26,26 @@ private fun buildsNotification(instruction: Instruction): Boolean {
     val method = (instruction as? ReferenceInstruction)?.reference as? MethodReference ?: return false
     return method.definingClass == BUILDER && method.name == "build"
 }
+
+private const val ALERTS = "Lapp/template/extension/LiveAlerts;"
+private const val SERVICE = "Lorg/mozilla/fenix/downloads/DownloadService;"
+
+// Firefox waits 750 ms between download progress updates.
+private fun isProgressDelay(instruction: Instruction) =
+    instruction.opcode == Opcode.CONST_WIDE_16 &&
+        (instruction as WideLiteralInstruction).wideLiteral == 750L
+
+private object HomeCreate : Fingerprint(
+    definingClass = "Lorg/mozilla/fenix/HomeActivity;",
+    name = "onCreate",
+    parameters = listOf("Landroid/os/Bundle;"),
+)
+
+private object HomeNewIntent : Fingerprint(
+    definingClass = "Lorg/mozilla/fenix/HomeActivity;",
+    name = "onNewIntent",
+    parameters = listOf("Landroid/content/Intent;"),
+)
 
 @Suppress("unused")
 val liveAlertsPatch = patch(
@@ -50,6 +75,46 @@ val liveAlertsPatch = patch(
             permission.setAttribute("android:name", "android.permission.POST_PROMOTED_NOTIFICATIONS")
             manifest.documentElement.appendChild(permission)
         }
+
+        // Tapping a running download opens Firefox's Downloads page.
+        HomeCreate.method.addInstructions(
+            0,
+            "invoke-static/range { p0 .. p0 }, $ALERTS->created(Landroid/app/Activity;)V",
+        )
+        HomeNewIntent.method.addInstructions(
+            0,
+            "invoke-static/range { p0 .. p1 }, " +
+                "$ALERTS->opened(Landroid/app/Activity;Landroid/content/Intent;)V",
+        )
+
+        // Smoother progress: update every 400 ms. Android drops updates above about 5 a second.
+        var parent: String? = null
+        classDefForEach { if (it.type == SERVICE) parent = it.superclass }
+        val services = setOfNotNull(SERVICE, parent?.takeUnless { it.startsWith("Landroid/") })
+        val timed = mutableListOf<String>()
+        classDefForEach { classDef ->
+            val related = classDef.type in services || classDef.fields.any { it.type in services }
+            if (related && classDef.methods.any { m ->
+                    m.implementation?.instructions?.any(::isProgressDelay) == true
+                }
+            ) {
+                timed += classDef.type
+            }
+        }
+        var faster = 0
+        timed.forEach { type ->
+            mutableClassDefBy(type).methods.forEach { method ->
+                val code = method.implementation?.instructions?.toList() ?: return@forEach
+                code.forEachIndexed { index, instruction ->
+                    if (!isProgressDelay(instruction)) return@forEachIndexed
+                    val register = (instruction as OneRegisterInstruction).registerA
+                    method.replaceInstruction(index, "const-wide/16 v$register, 0x190")
+                    faster++
+                }
+            }
+        }
+        // Not worth failing the whole patch over.
+        java.util.logging.Logger.getLogger("LiveAlerts").info("Progress delays shortened: $faster")
 
         // Every notification Firefox builds goes through our code first.
         val found = mutableListOf<String>()

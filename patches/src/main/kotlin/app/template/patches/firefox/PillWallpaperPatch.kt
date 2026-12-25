@@ -261,7 +261,7 @@ val pillAndWallpaperPatch = patch(
                 setAttribute("android:title", "Settings pages")
                 setAttribute("android:layout", "@layout/preference_cat_style")
             }
-            pages.addRow(xml, "spacing", "Spacing", "Compact, normal, comfortable or spacious")
+            pages.addRow(xml, "spacing", "Spacing", "Compact, cozy, normal, comfortable or spacious")
             xml.documentElement.appendChild(pages)
         }
 

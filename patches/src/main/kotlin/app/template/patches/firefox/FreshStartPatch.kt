@@ -35,6 +35,8 @@ val freshStartPatch = patch(
         ),
     )
 
+    dependsOn(pillAndWallpaperPatch)
+
     extendWith("extensions/extension.mpe")
 
     execute {
@@ -50,10 +52,10 @@ val freshStartPatch = patch(
             val last = (0 until all.length).map { all.item(it) as Element }.firstOrNull {
                 it.getAttribute("android:key").endsWith("/pref_key_start_on_home_after_four_hours")
             } ?: throw PatchException("Opening screen options not found.")
-            val row = xml.createElement("androidx.preference.SwitchPreferenceCompat")
+            // Same kind of row as the other three, so it gets the same radio button.
+            val row = xml.createElement(last.tagName)
             row.setAttribute("android:key", "fxmods_fresh_start")
             row.setAttribute("android:title", "New tab, close previous tabs")
-            row.setAttribute("android:summary", "On every fresh start. Overrides the choices above.")
             row.setAttribute("android:defaultValue", "false")
             row.setAppAttribute("iconSpaceReserved", "true")
             last.parentNode.appendChild(row)
