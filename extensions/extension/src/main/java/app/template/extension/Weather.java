@@ -22,6 +22,7 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.Scanner;
+import java.util.WeakHashMap;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -30,6 +31,7 @@ final class Weather {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final String TAG = "fxmods_weather";
     private static long asked;
+    private static final WeakHashMap<View, Float> ROUNDED = new WeakHashMap<>();
 
     private static SharedPreferences prefs(Activity a) {
         return a.getSharedPreferences("firefox_mods_weather", Activity.MODE_PRIVATE);
@@ -91,8 +93,8 @@ final class Weather {
         }
         float radius = look.getInt("round", 28) * dp;
         GradientDrawable shape = (GradientDrawable) pill.getBackground();
-        if (!Float.valueOf(radius).equals(pill.getTag(android.R.id.background))) {
-            pill.setTag(android.R.id.background, radius);
+        if (!Float.valueOf(radius).equals(ROUNDED.get(pill))) {
+            ROUNDED.put(pill, radius);
             shape.setCornerRadius(radius);
         }
         home.getLocationInWindow(at);
