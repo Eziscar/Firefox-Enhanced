@@ -221,11 +221,12 @@ public final class FirefoxMods {
             if (!row.isClickable() || !(row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) {
                 continue;
             }
+            advanced(activity, row);
             // At the edge of the screen the neighbour may exist but not be attached yet.
             boolean first = i == 0 ? !list.canScrollVertically(-1) : !rows[i - 1].isClickable();
             boolean last = i == rows.length - 1 ? !list.canScrollVertically(1)
                     : !rows[i + 1].isClickable();
-            float big = 24 * dp, small = 4 * dp;
+            float big = 16 * dp, small = 4 * dp;
             float t = first ? big : small, b = last ? big : small;
             float[] radii = {t, t, t, t, b, b, b, b};
             // Inset the card inside the row. The row itself never moves, so nothing slides.
@@ -244,9 +245,8 @@ public final class FirefoxMods {
             }
             int[] pad = PADDING.get(row);
             if (pad == null) {
-                int space = (int) (10 * dp);
-                pad = new int[] {row.getPaddingLeft(), Math.max(space, row.getPaddingTop()),
-                        row.getPaddingRight(), Math.max(space, row.getPaddingBottom())};
+                pad = new int[] {row.getPaddingLeft(), row.getPaddingTop(),
+                        row.getPaddingRight(), row.getPaddingBottom()};
                 PADDING.put(row, pad);
                 // Fixed-height rows clip two-line titles, so let them grow.
                 ViewGroup.LayoutParams size = row.getLayoutParams();
@@ -270,6 +270,28 @@ public final class FirefoxMods {
         }
         // Skip a frame only when the screen first opens, never while scrolling.
         return STYLED.put(list, true) == null && moved;
+    }
+
+    /** Gives the "More" row of the Advanced category its own name and icon. */
+    private static void advanced(Activity activity, View row) {
+        View title = row.findViewById(android.R.id.title);
+        View summary = row.findViewById(android.R.id.summary);
+        if (!(title instanceof TextView) || !(summary instanceof TextView)) return;
+        String more = text(activity, "expand_button_title");
+        String hidden = text(activity, "preferences_link_sharing");
+        // The row's (invisible) summary lists what is hidden behind it.
+        if (more == null || hidden == null || !more.contentEquals(((TextView) title).getText())
+                || !((TextView) summary).getText().toString().contains(hidden)) return;
+        ((TextView) title).setText("Advanced");
+        View icon = row.findViewById(android.R.id.icon);
+        int drawable = activity.getResources()
+                .getIdentifier("fxmods_ic_advanced", "drawable", activity.getPackageName());
+        if (icon instanceof ImageView && drawable != 0) ((ImageView) icon).setImageResource(drawable);
+    }
+
+    private static String text(Activity activity, String name) {
+        int id = activity.getResources().getIdentifier(name, "string", activity.getPackageName());
+        return id == 0 ? null : activity.getString(id);
     }
 
     private static final WeakHashMap<View, GradientDrawable> CARD_SHAPES = new WeakHashMap<>();
