@@ -195,6 +195,8 @@ public final class FirefoxMods {
         // Child order can differ from screen order while the list recycles rows.
         View[] rows = new View[list.getChildCount()];
         for (int i = 0; i < rows.length; i++) rows[i] = list.getChildAt(i);
+        // Hidden rows (Sync Debug) get no card and no gap.
+        rows = Arrays.stream(rows).filter(v -> v.getVisibility() == View.VISIBLE).toArray(View[]::new);
         Arrays.sort(rows, (a, b) -> Integer.compare(a.getTop(), b.getTop()));
 
         float dp = activity.getResources().getDisplayMetrics().density;

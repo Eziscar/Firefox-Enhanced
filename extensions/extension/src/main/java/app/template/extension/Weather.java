@@ -13,6 +13,9 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.util.TypedValue;
 import android.view.*;
 import android.widget.*;
 import java.io.InputStream;
@@ -50,19 +53,19 @@ final class Weather {
         if (pill == null) {
             pill = new TextView(activity);
             pill.setTag(TAG);
-            pill.setTextColor(0xFFFFFFFF);
-            pill.setTextSize(15);
+            pill.setTextColor(themeColor(activity, "colorOnSurface", 0xFFFBFBFE));
+            pill.setTextSize(14);
             pill.setPadding((int) (14 * dp), (int) (8 * dp), (int) (14 * dp), (int) (8 * dp));
             GradientDrawable back = new GradientDrawable();
-            back.setColor(0x99303038);
+            back.setColor(themeColor(activity, "colorSurfaceContainerHigh", 0xFF2F2F35));
             back.setCornerRadius(40 * dp);
             pill.setBackground(back);
             pill.setOnClickListener(v -> activity.startActivity(new Intent("weather_city")
                     .setClassName(activity, FirefoxMods.OptionActivity.class.getName())));
             // Same height and edge distance as Firefox's private browsing button.
             pill.setGravity(Gravity.CENTER);
-            pill.setPadding((int) (16 * dp), 0, (int) (16 * dp), 0);
-            content.addView(pill, new FrameLayout.LayoutParams(-2, (int) (48 * dp),
+            pill.setPadding((int) (12 * dp), 0, (int) (12 * dp), 0);
+            content.addView(pill, new FrameLayout.LayoutParams(-2, (int) (34 * dp),
                     Gravity.TOP | Gravity.LEFT));
         }
         if (pill.getVisibility() != View.VISIBLE) pill.setVisibility(View.VISIBLE);
@@ -80,7 +83,7 @@ final class Weather {
             if (at[1] < root.getHeight() / 3) top = Math.max(top, at[1] + bar.getHeight());
         }
         home.getLocationInWindow(at);
-        float y = Math.max(at[1], top) - base[1] + 8 * dp;
+        float y = Math.max(at[1], top) - base[1] + 15 * dp;
         pill.setTranslationX(at[0] - base[0] + 8 * dp);
         if (pill.getTranslationY() != y) pill.setTranslationY(y);
 
@@ -93,6 +96,13 @@ final class Weather {
             asked = now;
             fetch(activity);
         }
+    }
+
+    private static int themeColor(Activity activity, String name, int fallback) {
+        int id = activity.getResources().getIdentifier(name, "attr", activity.getPackageName());
+        TypedValue value = new TypedValue();
+        if (id == 0 || !activity.getTheme().resolveAttribute(id, value, true)) return fallback;
+        return value.resourceId != 0 ? activity.getColor(value.resourceId) : value.data;
     }
 
     private static String get(String address) throws Exception {
@@ -175,7 +185,7 @@ final class Weather {
         sheet.addView(title);
 
         EditText input = new EditText(activity);
-        input.setHint("Search city, then press enter");
+        input.setHint("Search city");
         input.setSingleLine();
         input.setTextColor(text);
         input.setHintTextColor((text & 0x00FFFFFF) | 0x80000000);
@@ -196,6 +206,25 @@ final class Weather {
         Dialog dialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
         dialog.setContentView(sheet);
         dialog.setOnDismissListener(d -> activity.finish());
+        final Runnable[] next = {null};
+        input.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (next[0] != null) MAIN.removeCallbacks(next[0]);
+                String name = s.toString().trim();
+                if (name.length() < 2) {
+                    list.removeAllViews();
+                    list.setTag(null);
+                    return;
+                }
+                // Wait for a short pause, so each letter doesn't send its own request.
+                next[0] = () -> search(activity, dialog, list, name, text, card, accent);
+                MAIN.postDelayed(next[0], 300);
+            }
+        });
         input.setOnEditorActionListener((view, action, event) -> {
             String name = input.getText().toString().trim();
             if (!name.isEmpty()) search(activity, dialog, list, name, text, card, accent);
@@ -227,19 +256,20 @@ final class Weather {
 
     private static void search(Activity activity, Dialog dialog, LinearLayout list, String name,
             int text, int card, int accent) {
-        list.removeAllViews();
-        row(activity, list, "Searching…", accent, card);
+        list.setTag(name);
+        if (list.getChildCount() == 0) row(activity, list, "Searching…", accent, card);
         new Thread(() -> {
             JSONArray found = null;
             try {
-                found = new JSONObject(get("https://geocoding-api.open-meteo.com/v1/search?count=8&name="
+                found = new JSONObject(get("https://geocoding-api.open-meteo.com/v1/search?count=30&name="
                         + Uri.encode(name))).optJSONArray("results");
             } catch (Exception ignored) {
                 // Reported below.
             }
             JSONArray results = found;
             MAIN.post(() -> {
-                if (!dialog.isShowing()) return;
+                // Ignore answers for text that has changed since.
+                if (!dialog.isShowing() || !name.equals(list.getTag())) return;
                 list.removeAllViews();
                 if (results == null || results.length() == 0) {
                     row(activity, list, "No city found. Check the name and your connection.", text, card);
