@@ -153,12 +153,16 @@ public final class FirefoxMods {
 
     /** Called from HomeActivity.onCreate. */
     public static void install(final Activity activity) {
+        // Set now, not in the post below, so it is on before Firefox first reads it.
+        activity.getSharedPreferences("fenix_preferences", Activity.MODE_PRIVATE)
+                .edit()
+                .putBoolean("pref_key_enable_menu_customization_screen", true)
+                .apply();
         // Post so that Firefox finishes setting up its window first.
         new Handler(Looper.getMainLooper()).post(() -> {
             // Firefox only shows this switch in Nightly, so turn the feature on here.
             activity.getSharedPreferences("fenix_preferences", Activity.MODE_PRIVATE)
                     .edit()
-                    .putBoolean("pref_key_enable_menu_customization_screen", true)
                     // No sponsored shortcuts: only sites should appear that you use or add.
                     .putBoolean("pref_key_enable_contile", false)
                     .apply();
@@ -272,8 +276,13 @@ public final class FirefoxMods {
             CARDS.put(row, background);
             moved = true;
         }
-        // Skip a frame only when the screen first opens, never while scrolling.
-        return STYLED.put(list, true) == null && moved;
+        // Skip frames only while the screen is opening, never later while scrolling. The window
+        // starts with the first real row: an empty list must not use it up.
+        if (rows.length == 0) return false;
+        Long opened = STYLED.get(list);
+        long now = android.os.SystemClock.uptimeMillis();
+        if (opened == null) STYLED.put(list, opened = now);
+        return moved && now - opened < OPENING_MS;
     }
 
     /** Opening screen choices have their own group in Firefox, which our fourth one isn't in. */
@@ -417,7 +426,9 @@ public final class FirefoxMods {
     }
 
     private static final WeakHashMap<View, GradientDrawable> CARD_SHAPES = new WeakHashMap<>();
-    private static final WeakHashMap<View, Boolean> STYLED = new WeakHashMap<>();
+    /** When each settings list first had rows. */
+    private static final WeakHashMap<View, Long> STYLED = new WeakHashMap<>();
+    private static final long OPENING_MS = 250;
 
     /** Keeps the last row clear of the navigation bar or gesture area, on any display. */
     private static void clearBottom(Activity activity, ViewGroup list) {
@@ -467,6 +478,8 @@ public final class FirefoxMods {
         return hide;
     }
 
+    private static final WeakHashMap<View, Boolean> RETRACTED = new WeakHashMap<>();
+
     private static void style(Activity activity, View root) {
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         corners(activity, root, prefs);
@@ -478,7 +491,18 @@ public final class FirefoxMods {
         if (!HEIGHTS.containsKey(bar)) HEIGHTS.put(bar, bar.getHeight());
 
         // Fade out with Firefox's scroll animation, so no edge or gap strip stays on screen.
-        bar.setAlpha(1f - hidden(bar));
+        float gone = hidden(bar);
+        bar.setAlpha(1f - gone);
+        // An invisible view takes no touches. Firefox snaps the bar fully in or out, and
+        // the moved bar may stop a little short of 1.
+        if (gone > 0.6f) {
+            if (bar.getVisibility() == View.VISIBLE) {
+                RETRACTED.put(bar, true);
+                bar.setVisibility(View.INVISIBLE);
+            }
+        } else if (RETRACTED.remove(bar) != null && bar.getVisibility() == View.INVISIBLE) {
+            bar.setVisibility(View.VISIBLE);
+        }
 
         float dp = activity.getResources().getDisplayMetrics().density;
         WindowInsets insets = root.getRootWindowInsets();
