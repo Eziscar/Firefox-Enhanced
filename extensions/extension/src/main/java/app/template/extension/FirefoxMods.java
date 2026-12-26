@@ -478,11 +478,121 @@ public final class FirefoxMods {
         return hide;
     }
 
-    private static final WeakHashMap<View, Boolean> RETRACTED = new WeakHashMap<>();
+    /** Page view to the bottom margin Firefox gave it. */
+    private static final WeakHashMap<View, Integer> BOTTOMS = new WeakHashMap<>();
+
+    private static void under(Activity activity, View root, boolean floating, int gap) {
+        View page = find(activity, root, "swipeRefresh");
+        if (page == null || !(page.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
+        ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) page.getLayoutParams();
+        if (floating && margins.bottomMargin > 0 && !Weather.typing(root)) {
+            int bar = margins.bottomMargin;
+            BOTTOMS.put(page, bar);
+            margins.bottomMargin = 0;
+            page.setLayoutParams(margins);
+            // Tells the website how much is covered, so its own bottom bar stays above ours.
+            covered(page, bar + gap);
+        } else if (!floating && BOTTOMS.containsKey(page)) {
+            margins.bottomMargin = BOTTOMS.remove(page);
+            page.setLayoutParams(margins);
+            covered(page, 0);
+        }
+    }
+
+    private static void covered(View view, int height) {
+        for (Class<?> type = view.getClass(); type != null; type = type.getSuperclass()) {
+            if (!type.getName().equals("org.mozilla.geckoview.GeckoView")) continue;
+            try {
+                type.getMethod("setDynamicToolbarMaxHeight", int.class).invoke(view, height);
+            } catch (Exception e) {
+                Log.w("FirefoxMods", "Could not tell the page about the bar", e);
+            }
+            return;
+        }
+        if (!(view instanceof ViewGroup)) return;
+        ViewGroup group = (ViewGroup) view;
+        for (int i = 0; i < group.getChildCount(); i++) covered(group.getChildAt(i), height);
+    }
+
+    /** The homepage bar is drawn by Compose and can't be reshaped, so a pill is drawn over it. */
+    private static final WeakHashMap<View, HomePill> PILLS = new WeakHashMap<>();
+
+    private static void homePill(Activity activity, View root, SharedPreferences prefs) {
+        HomePill pill = PILLS.get(root);
+        if (pill == null) {
+            pill = new HomePill();
+            PILLS.put(root, pill);
+            ((ViewGroup) root).getOverlay().add(pill);
+        }
+        View home = find(activity, root, "homepageView");
+        WindowInsets insets = root.getRootWindowInsets();
+        int shape = prefs.getInt(SHAPE, 0);
+        boolean show = home != null && home.isShown() && root.hasWindowFocus() && insets != null
+                && shape != 3 && !Weather.typing(root)
+                && activity.getSharedPreferences("toolbar_slots", Activity.MODE_PRIVATE)
+                        .getBoolean("home_floating", false)
+                && activity.getSharedPreferences("fenix_preferences", Activity.MODE_PRIVATE)
+                        .getBoolean("pref_key_toolbar_expanded", false);
+        if (!show) {
+            pill.update(new RectF(), 0, 0, 0);
+            return;
+        }
+        float dp = activity.getResources().getDisplayMetrics().density;
+        float bottom = root.getHeight() - insets.getStableInsetBottom();
+        float side = root.getWidth() * (100 - prefs.getInt(WIDTH, 92)) / 200f;
+        // Firefox's bottom navigation bar is 48dp tall.
+        pill.update(new RectF(side, bottom - 47 * dp, root.getWidth() - side, bottom - dp),
+                Math.min(CORNERS_DP[shape], 23) * dp, surface(activity), dp);
+    }
+
+    private static final class HomePill extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF area = new RectF();
+        private float radius, line;
+        private int color;
+        private String last = "";
+
+        void update(RectF next, float radius, int color, float line) {
+            String state = next.toShortString() + radius + "," + color;
+            if (state.equals(last)) return;
+            last = state;
+            area.set(next);
+            this.radius = radius;
+            this.color = color;
+            this.line = line;
+            setBounds(0, 0, 10000, 10000);
+            invalidateSelf();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            if (area.isEmpty()) return;
+            // See-through, because it lies on top of the buttons.
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor((color & 0x00FFFFFF) | 0x33000000);
+            canvas.drawRoundRect(area, radius, radius, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(line);
+            paint.setColor(0x55888888);
+            canvas.drawRoundRect(area, radius, radius, paint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {}
+
+        @Override
+        public void setColorFilter(ColorFilter filter) {}
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
 
     private static void style(Activity activity, View root) {
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         corners(activity, root, prefs);
+        homePill(activity, root, prefs);
 
         View bar = find(activity, root, "navigation_bar");
         if (bar == null || !(bar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
@@ -493,26 +603,27 @@ public final class FirefoxMods {
         // Fade out with Firefox's scroll animation, so no edge or gap strip stays on screen.
         float gone = hidden(bar);
         bar.setAlpha(1f - gone);
-        // An invisible view takes no touches. Firefox snaps the bar fully in or out, and
-        // the moved bar may stop a little short of 1.
-        if (gone > 0.6f) {
-            if (bar.getVisibility() == View.VISIBLE) {
-                RETRACTED.put(bar, true);
-                bar.setVisibility(View.INVISIBLE);
-            }
-        } else if (RETRACTED.remove(bar) != null && bar.getVisibility() == View.INVISIBLE) {
-            bar.setVisibility(View.VISIBLE);
-        }
-
         float dp = activity.getResources().getDisplayMetrics().density;
         WindowInsets insets = root.getRootWindowInsets();
         if (insets != null) {
             int[] at = new int[2];
             ((View) bar.getParent()).getLocationInWindow(at);
+            // Work from where the bar rests: lifting it against Firefox's scrolling would keep
+            // the see-through bar on screen, over the website's own bar.
+            float parents = 0;
+            for (View v = (View) bar.getParent(); v != null;
+                    v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+                parents += v.getTranslationY();
+            }
+            int rest = at[1] - Math.round(parents) + baseTop(bar);
             int limit = root.getHeight() - insets.getStableInsetBottom()
                     - (int) (prefs.getInt(GAP, 8) * dp);
-            int lift = Math.min(0, limit - (at[1] + baseTop(bar) + bar.getHeight()));
-            shift(bar, prefs.getInt(SHAPE, 0) == 3 ? 0 : Math.max(lift, (int) (-64 * dp)));
+            int lift = prefs.getInt(SHAPE, 0) == 3 ? 0
+                    : Math.max(Math.min(0, limit - (rest + bar.getHeight())), (int) (-64 * dp));
+            // Once scrolled away, the bar must be fully below the screen.
+            float moved = parents + bar.getTranslationY();
+            int push = moved > 0 ? Math.max(0, root.getHeight() - Math.round(rest + moved)) : 0;
+            shift(bar, Math.round(lift * (1f - gone) + push * gone));
         }
 
         int shape = prefs.getInt(SHAPE, 0);
@@ -531,6 +642,9 @@ public final class FirefoxMods {
             if (holder.getClipChildren()) holder.setClipChildren(false);
             if (holder.getClipToPadding()) holder.setClipToPadding(false);
         }
+
+        under(activity, root, floating, (int) (gap * activity.getResources()
+                .getDisplayMetrics().density));
 
         String wanted = shape + "," + width + "," + extra + "," + gap + "," + look + "," + parent;
         if (wanted.equals(APPLIED.get(bar))) return;
