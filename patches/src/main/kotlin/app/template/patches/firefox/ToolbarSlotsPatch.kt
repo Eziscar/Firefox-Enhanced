@@ -8,9 +8,10 @@ import app.morphe.patcher.patch.ApkFileType
 import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.document
+import app.morphe.patcher.patch.listDecodableFiles
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.resourceFile
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction35c
@@ -19,6 +20,8 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 private const val SLOTS = "Lapp/template/extension/ToolbarSlots;"
 private const val STILL = "Lapp/template/extension/SettingsStill;"
 private const val MIDDLEWARE = "Lorg/mozilla/fenix/components/toolbar/BrowserToolbarMiddleware"
+private const val HOME_MIDDLEWARE = "Lorg/mozilla/fenix/home/toolbar/BrowserToolbarMiddleware"
+private const val HOME_ACTION = "$HOME_MIDDLEWARE\$HomeToolbarAction;"
 private const val ACTION = "$MIDDLEWARE\$ToolbarAction;"
 
 private val NIGHTLY_ONLY = Compatibility(
@@ -38,8 +41,8 @@ private object ToolbarHomeOnCreate : Fingerprint(
 @Suppress("unused")
 val toolbarSlotsPatch = patch(
     name = "Change every toolbar button",
-    description = "Choose each toolbar and navigation bar button except the menu, in Settings > " +
-        "Customize. Also stops the animation when settings pages open.",
+    description = "Tap any button on the Toolbar shortcut preview to change it, except the " +
+        "menu. Also stops the animation when settings pages open.",
     default = true,
 ) {
     compatibleWith(NIGHTLY_ONLY)
@@ -98,27 +101,46 @@ val toolbarSlotsPatch = patch(
         }
         if (removed != 2) throw PatchException("Expected two Back shortcut checks, found $removed.")
 
-        var appPackage = ""
-        document("AndroidManifest.xml").use { manifest ->
-            appPackage = manifest.documentElement.getAttribute("package")
-            val activity = manifest.createElement("activity")
-            activity.setAttribute("android:name", "app.template.extension.ToolbarSlots\$SettingsActivity")
-            activity.setAttribute("android:exported", "false")
-            activity.setAttribute("android:theme", "@android:style/Theme.Translucent.NoTitleBar")
-            manifest.getElementsByTagName("application").item(0).appendChild(activity)
+        // The same swap for the homepage, which builds its own navigation bar.
+        val home = mutableClassDefBy("$HOME_MIDDLEWARE;")
+        val build = home.methods.firstOrNull { it.name == "buildNavigationActions" }
+            ?: throw PatchException("Homepage navigation bar builder not found.")
+        val code = build.instructionsOrNull?.toList() ?: throw PatchException("Homepage builder is empty.")
+        val index = code.indexOfFirst {
+            ((it as? ReferenceInstruction)?.reference as? MethodReference)?.name
+                ?.startsWith("buildHomeAction") == true
         }
+        val action = (code.getOrNull(index) as? Instruction35c)?.registerD
+            ?: throw PatchException("Homepage button builder call not found.")
+        build.addInstructions(
+            index,
+            """
+                invoke-static { v$action }, $SLOTS->nav(Ljava/lang/Enum;)Ljava/lang/Enum;
+                move-result-object v$action
+                check-cast v$action, $HOME_ACTION
+            """,
+        )
 
-        document("res/xml/customization_preferences.xml").use { xml ->
-            val row = xml.createElement("androidx.preference.Preference")
-            row.setAttribute("android:title", "Toolbar buttons")
-            row.setAttribute("android:summary", "Choose every button except the menu")
-            row.setAppAttribute("iconSpaceReserved", "false")
-            val intent = xml.createElement("intent")
-            intent.setAttribute("android:action", "toolbar_slots")
-            intent.setAttribute("android:targetPackage", appPackage)
-            intent.setAttribute("android:targetClass", "app.template.extension.ToolbarSlots\$SettingsActivity")
-            row.appendChild(intent)
-            xml.documentElement.appendChild(row)
+        // Replace the pictures in Settings > Customize > Toolbar shortcut with tappable bars.
+        mapOf(
+            "toolbar_expanded_shortcut_preview" to ("expanded" to "selected_expanded_shortcut_icon"),
+            "toolbar_simple_shortcut_preview" to ("simple" to "selected_simple_shortcut_icon"),
+            "toolbar_simple_no_shortcut_preview" to ("none" to null),
+        ).forEach { (file, info) ->
+            val (type, icon) = info
+            val layouts = listDecodableFiles("res/**").filter {
+                it.startsWith("res/layout") && it.endsWith("/$file.xml")
+            }
+            if (layouts.isEmpty()) throw PatchException("Toolbar preview not found: $file")
+            val child = if (icon == null) "" else
+                """<ImageView android:id="@+id/$icon" android:layout_width="24dp" android:layout_height="24dp" />"""
+            layouts.forEach {
+                resourceFile(it).writeText(
+                    """<app.template.extension.ToolbarPreview xmlns:android="http://schemas.android.com/apk/res/android" """ +
+                        """android:layout_width="match_parent" android:layout_height="wrap_content" """ +
+                        """android:layout_marginTop="16dp" android:tag="$type">$child</app.template.extension.ToolbarPreview>""",
+                )
+            }
         }
     }
 }
