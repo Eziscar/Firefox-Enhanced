@@ -34,7 +34,16 @@ val unlockMenuPatch = patch(
         "the pencil button, also lets the icon rows be edited.",
     default = true,
 ) {
-    compatibleWith(FIREFOX_MENU)
+    compatibleWith(
+        FIREFOX_MENU,
+        Compatibility(
+            name = "Firefox Nightly",
+            packageName = "org.mozilla.fenix",
+            apkFileType = ApkFileType.APK,
+            appIconColor = 0xFF7139,
+            targets = listOf(AppTarget(version = null, isExperimental = true)),
+        ),
+    )
 
     extendWith("extensions/extension.mpe")
 

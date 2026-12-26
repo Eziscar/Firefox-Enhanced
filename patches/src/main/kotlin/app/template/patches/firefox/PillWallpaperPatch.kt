@@ -14,6 +14,7 @@ import org.w3c.dom.Document
 import org.w3c.dom.Element
 
 private const val MODS = "Lapp/template/extension/FirefoxMods;"
+private var appPackage = "org.mozilla.firefox"
 private const val PICKER = "app.template.extension.FirefoxMods\$OptionActivity"
 
 private val FIREFOX_UI = Compatibility(
@@ -229,6 +230,7 @@ val pillAndWallpaperPatch = patch(
 
         // Register the screen that shows the option dialogs.
         document("AndroidManifest.xml").use { manifest ->
+            appPackage = manifest.documentElement.getAttribute("package")
             val activity = manifest.createElement("activity").apply {
                 setAttribute("android:name", PICKER)
                 setAttribute("android:exported", "false")
@@ -517,7 +519,7 @@ private fun Element.addRow(xml: Document, option: String, title: String, summary
     row.setAppAttribute("iconSpaceReserved", "false")
     val intent = xml.createElement("intent")
     intent.setAttribute("android:action", option)
-    intent.setAttribute("android:targetPackage", "org.mozilla.firefox")
+    intent.setAttribute("android:targetPackage", appPackage)
     intent.setAttribute("android:targetClass", PICKER)
     row.appendChild(intent)
     appendChild(row)

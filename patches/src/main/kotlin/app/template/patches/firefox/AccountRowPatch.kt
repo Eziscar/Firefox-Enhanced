@@ -26,7 +26,16 @@ val accountRowPatch = patch(
     description = "Bigger profile picture and email text on the account row in Settings.",
     default = true,
 ) {
-    compatibleWith(FIREFOX_ACCOUNT)
+    compatibleWith(
+        FIREFOX_ACCOUNT,
+        Compatibility(
+            name = "Firefox Nightly",
+            packageName = "org.mozilla.fenix",
+            apkFileType = ApkFileType.APK,
+            appIconColor = 0xFF7139,
+            targets = listOf(AppTarget(version = null, isExperimental = true)),
+        ),
+    )
 
     execute {
         val layouts = listDecodableFiles("res/**").filter {
@@ -43,11 +52,13 @@ val accountRowPatch = patch(
                 view("id/icon").apply {
                     setAttribute("android:layout_width", "40dp")
                     setAttribute("android:layout_height", "40dp")
-                    // 8dp each side, so the text stays in line with the other rows.
-                    setAttribute("android:layout_marginStart", "-8dp")
                 }
-                (view("id/email").parentNode as Element)
-                    .setAttribute("android:layout_marginStart", "7dp")
+                // 40dp + 15dp keeps the text in line with the other rows. No negative
+                // margin, which cut off the left side of the picture.
+                (view("id/email").parentNode as Element).apply {
+                    setAttribute("android:layout_marginStart", "0dp")
+                    setAttribute("android:paddingStart", "15dp")
+                }
                 view("id/email").setAttribute("android:textSize", "16sp")
             }
         }
