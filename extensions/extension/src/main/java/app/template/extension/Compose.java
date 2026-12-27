@@ -25,13 +25,11 @@ final class Compose {
         return "";
     }
 
-    /** Must be called while Compose is drawing, with the composer it passed in. */
+    /**
+     * Must be called while Compose is drawing, with the composer it passed in. Firefox's build
+     * of AndroidView has no usable "update" step, so callers keep the view and update it.
+     */
     static void view(Object composer, Factory factory) {
-        view(composer, factory, null);
-    }
-
-    /** As above; "update" runs again whenever Compose redraws this place with new values. */
-    static void view(Object composer, Factory factory, java.util.function.Consumer<View> update) {
         try {
             Class<?> holder = Class.forName(androidView(), false, composer.getClass().getClassLoader());
             for (Method method : holder.getDeclaredMethods()) {
@@ -42,12 +40,8 @@ final class Compose {
                 method.setAccessible(true);
                 Object create = proxy(types[0],
                         (proxy, called, args) -> factory.create((Context) args[0]));
-                Object refresh = update == null ? null : proxy(types[2], (proxy, called, args) -> {
-                    update.accept((View) args[0]);
-                    return null;
-                });
                 // The last number says which arguments to leave at their usual values.
-                method.invoke(null, create, null, refresh, composer, 0, update == null ? 6 : 2);
+                method.invoke(null, create, null, null, composer, 0, 6);
                 return;
             }
             android.util.Log.w("FirefoxMods", "AndroidView not found");

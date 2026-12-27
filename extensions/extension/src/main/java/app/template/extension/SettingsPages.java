@@ -1,6 +1,7 @@
 package app.template.extension;
 
 import android.view.View;
+import android.view.ViewTreeObserver;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -39,7 +40,20 @@ public final class SettingsPages {
             pending = "";
         }
         // Firefox fills this screen in over time, and shows groups again as settings change.
-        view.getViewTreeObserver().addOnPreDrawListener(() -> !hide(fragment));
+        // The listener sits on the whole window, so take it off when this screen goes.
+        ViewTreeObserver.OnPreDrawListener watch = () -> !hide(fragment);
+        view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                v.getViewTreeObserver().addOnPreDrawListener(watch);
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                v.getViewTreeObserver().removeOnPreDrawListener(watch);
+            }
+        });
+        if (view.isAttachedToWindow()) view.getViewTreeObserver().addOnPreDrawListener(watch);
     }
 
     public static String title(Object fragment, String usual) {

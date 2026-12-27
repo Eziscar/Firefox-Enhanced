@@ -18,10 +18,12 @@ public final class Backdrop {
 
     static void remember(Activity activity) {
         current = new WeakReference<>(activity);
+        // The window can be kept from the last activity, with its background reset.
+        PAINTED.remove(activity.getWindow());
     }
 
     /** Private browsing has colors of its own, which are left alone. */
-    private static boolean secret(Activity activity) {
+    static boolean secret(Activity activity) {
         Object manager = Reflect.call(activity, "getBrowsingModeManager");
         Object mode = manager == null ? null : Reflect.call(manager, "getMode");
         return mode != null && Boolean.TRUE.equals(Reflect.call(mode, "isPrivate"));

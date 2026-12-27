@@ -95,7 +95,8 @@ public final class MenuLabels {
         int onAccent = color(context, "colorOnPrimary", night ? 0xFF381E72 : Color.WHITE);
         int outline = color(context, "colorOutline", night ? 0xFF938F99 : 0xFF79747E);
         int track = color(context, "colorSurfaceContainerHighest", night ? 0xFF36343B : 0xFFE6E0E9);
-        int card = color(context, "colorSurfaceContainerHigh", night ? 0xFF2B2930 : 0xFFECE6F0);
+        // White in light mode, like the other cards on this page.
+        int card = night ? color(context, "colorSurfaceContainerHigh", 0xFF2B2930) : Color.WHITE;
 
         Toggle toggle = new Toggle(context, accent, onAccent, track, outline);
         toggle.setChecked(prefs(context).getBoolean(KEY, false));

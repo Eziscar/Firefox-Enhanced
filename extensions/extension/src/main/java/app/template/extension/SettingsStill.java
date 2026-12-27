@@ -5,18 +5,32 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
+import java.util.WeakHashMap;
 
 /** Stops settings rows from animating as their sizes are filled in. */
 public final class SettingsStill {
     private SettingsStill() {}
 
+    /** One listener per window: a theme change can keep the window of the old activity. */
+    private static final WeakHashMap<View,
+            WeakReference<ViewTreeObserver.OnGlobalLayoutListener>> WATCHING = new WeakHashMap<>();
+
     public static void install(Activity activity) {
         // Post: touching the window before Firefox has set it up can crash the activity.
         new Handler(Looper.getMainLooper()).post(() -> {
             View root = activity.getWindow().getDecorView();
-            root.getViewTreeObserver().addOnGlobalLayoutListener(() -> still(root, false));
+            ViewTreeObserver observer = root.getViewTreeObserver();
+            WeakReference<ViewTreeObserver.OnGlobalLayoutListener> old = WATCHING.get(root);
+            if (old != null && old.get() != null) {
+                observer.removeOnGlobalLayoutListener(old.get());
+            }
+            ViewTreeObserver.OnGlobalLayoutListener listener = () -> still(root, false);
+            observer.addOnGlobalLayoutListener(listener);
+            WATCHING.put(root, new WeakReference<>(listener));
         });
     }
 

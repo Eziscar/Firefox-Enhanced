@@ -18,7 +18,8 @@ import java.util.HashSet;
 
 /**
  * Draws shortcut icons. A copy of each icon is saved, and shown at once on the next start.
- * A plain logo is drawn alone; an icon with a background of its own is cut to a circle.
+ * The logo is drawn alone, with any plain tile behind it taken away. Only artwork that has no
+ * plain background to remove (gradients, photos) is cut to a circle.
  */
 public final class Shortcuts {
     private Shortcuts() {}
@@ -29,15 +30,56 @@ public final class Shortcuts {
     private static final long WEEK = 7L * 24 * 60 * 60 * 1000;
     private static final int LARGEST = 192;
 
+    /** What one place in the grid keeps between redraws. */
+    private static final class Slot {
+        String url;
+        float size;
+        IconView view;
+    }
+
+    /** The composer's "remembered value" methods. The patch replaces the empty texts. */
+    private static String composerRead() {
+        return "";
+    }
+
+    private static String composerWrite() {
+        return "";
+    }
+
     /** Takes the place of Firefox's own icon drawing. */
     public static void icon(String url, float size, Object composer) {
-        Compose.view(composer, context -> new IconView(context),
-                view -> ((IconView) view).show(url, size));
+        Slot slot = slot(composer);
+        slot.url = url;
+        slot.size = size;
+        if (slot.view != null) slot.view.show(url, size);
+        Compose.view(composer, context -> {
+            slot.view = new IconView(context);
+            slot.view.show(slot.url, slot.size);
+            return slot.view;
+        });
+    }
+
+    /** Compose's "remember", so that a place reused for another site gets the new icon. */
+    private static Slot slot(Object composer) {
+        try {
+            Method read = composer.getClass().getMethod(composerRead());
+            read.setAccessible(true);
+            Object kept = read.invoke(composer);
+            if (kept instanceof Slot) return (Slot) kept;
+            Slot slot = new Slot();
+            Method write = composer.getClass().getMethod(composerWrite(), Object.class);
+            write.setAccessible(true);
+            write.invoke(composer, slot);
+            return slot;
+        } catch (Exception e) {
+            android.util.Log.w("FirefoxMods", "Could not keep a shortcut icon", e);
+            return new Slot();
+        }
     }
 
     private static final class Icon {
         Bitmap bitmap;
-        /** Has a background of its own. */
+        /** Artwork that fills its square and has no plain background to take away. */
         boolean filled;
         /** A plain one-color logo that is very light or very dark. */
         boolean pale, deep;
@@ -79,8 +121,8 @@ public final class Shortcuts {
             float side = Math.min(getWidth(), getHeight());
             float x = getWidth() / 2f, y = getHeight() / 2f;
             Bitmap bitmap = icon.bitmap;
-            // A circle for icons with a background; more room around a bare logo.
-            float wanted = side * (icon.filled ? 0.9f : 0.64f);
+            // A circle for full artwork; more room around a bare logo.
+            float wanted = side * (icon.filled ? 0.75f : 0.64f);
             float scale = icon.filled
                     ? wanted / Math.min(bitmap.getWidth(), bitmap.getHeight())
                     : wanted / Math.max(bitmap.getWidth(), bitmap.getHeight());
@@ -233,16 +275,16 @@ public final class Shortcuts {
         if (host.startsWith("www.")) host = host.substring(4);
         Bitmap bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
-        canvas.drawColor(Reflect.system(view.getContext(), "system_accent1_600", 0xFF6750A4));
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(Color.WHITE);
-        paint.setTextSize(48);
+        paint.setColor(Reflect.system(view.getContext(), Reflect.night(view.getContext())
+                ? "system_accent1_200" : "system_accent1_600", 0xFF7B61FF));
+        paint.setTextSize(80);
+        paint.setFakeBoldText(true);
         paint.setTextAlign(Paint.Align.CENTER);
         String letter = host.isEmpty() ? "?" : host.substring(0, 1).toUpperCase();
-        canvas.drawText(letter, 48, 65, paint);
+        canvas.drawText(letter, 48, 76, paint);
         Icon icon = new Icon();
         icon.bitmap = bitmap;
-        icon.filled = true;
         view.icon = icon;
         view.invalidate();
     }
@@ -262,15 +304,18 @@ public final class Shortcuts {
         int[] pixels = new int[w * h];
         source.getPixels(pixels, 0, w, 0, 0, w, h);
         int[] box = bounds(pixels, w, h);
-        // A white tile behind a logo is taken away.
-        if (box != null && covered(pixels, w, box) >= 0.72f && whiteEdges(pixels, w, box)) {
+        // A plain tile behind a logo, of any color, is taken away.
+        int tile = box == null ? 0 : tile(pixels, w, box);
+        boolean bare = false;
+        if (tile != 0) {
             int[] cleared = pixels.clone();
-            clear(cleared, w, h);
+            clear(cleared, w, h, tile);
             int[] logo = bounds(cleared, w, h);
             // Keep the tile if almost nothing would be left.
             if (logo != null && count(cleared) > w * h / 50) {
                 pixels = cleared;
                 box = logo;
+                bare = true;
             }
         }
         Icon icon = new Icon();
@@ -278,10 +323,17 @@ public final class Shortcuts {
             icon.bitmap = source;
             return icon;
         }
+        // A white logo from a colored tile takes the tile's color, so it keeps its identity.
+        boolean recolored = bare && spread(tile) > 60 && whitish(pixels);
+        if (recolored) {
+            for (int i = 0; i < pixels.length; i++) {
+                pixels[i] = (pixels[i] & 0xFF000000) | (tile & 0x00FFFFFF);
+            }
+        }
         int bw = box[2] - box[0] + 1, bh = box[3] - box[1] + 1;
         float shape = bw / (float) bh;
         // Squares and circles fill most of their box and are as wide as tall.
-        icon.filled = shape > 0.9f && shape < 1.11f && covered(pixels, w, box) >= 0.72f;
+        icon.filled = !bare && shape > 0.9f && shape < 1.11f && covered(pixels, w, box) >= 0.72f;
         int[] cut = new int[bw * bh];
         for (int y = 0; y < bh; y++) {
             System.arraycopy(pixels, (box[1] + y) * w + box[0], cut, y * bw, bw);
@@ -302,6 +354,8 @@ public final class Shortcuts {
             icon.pale = light / seen > 200;
             icon.deep = light / seen < 60;
         }
+        // A very dark brand color would vanish on a dark page.
+        if (recolored && seen > 0 && light / seen < 60) icon.deep = true;
         return icon;
     }
 
@@ -336,23 +390,51 @@ public final class Shortcuts {
         return seen / (float) ((box[2] - box[0] + 1) * (box[3] - box[1] + 1));
     }
 
-    private static boolean white(int p) {
-        return Color.alpha(p) > 200 && Color.red(p) > 240 && Color.green(p) > 240
-                && Color.blue(p) > 240;
+    /** How far apart two colors are, by their most different channel. */
+    private static int distance(int a, int b) {
+        return Math.max(Math.abs(Color.red(a) - Color.red(b)),
+                Math.max(Math.abs(Color.green(a) - Color.green(b)),
+                        Math.abs(Color.blue(a) - Color.blue(b))));
     }
 
-    /** True if the middle of all four sides is white. */
-    private static boolean whiteEdges(int[] pixels, int w, int[] box) {
+    /** How colorful a color is: 0 for white, gray and black. */
+    private static int spread(int p) {
+        int r = Color.red(p), g = Color.green(p), b = Color.blue(p);
+        return Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b));
+    }
+
+    /** True if nearly all that can be seen is white. */
+    private static boolean whitish(int[] pixels) {
+        int seen = 0, white = 0;
+        for (int p : pixels) {
+            if (Color.alpha(p) < 128) continue;
+            seen++;
+            if (distance(p, Color.WHITE) < 60) white++;
+        }
+        return seen > 0 && white > seen * 0.85f;
+    }
+
+    /**
+     * The color of the plain tile (square, rounded or circle) behind a logo, or 0: most of the
+     * box is solid, and the middle of all four sides has the same color.
+     */
+    private static int tile(int[] pixels, int w, int[] box) {
+        if (covered(pixels, w, box) < 0.70f) return 0;
         int x = (box[0] + box[2]) / 2, y = (box[1] + box[3]) / 2;
-        int in = Math.max(1, (box[2] - box[0]) / 40);
-        return white(pixels[(box[1] + in) * w + x]) && white(pixels[(box[3] - in) * w + x])
-                && white(pixels[y * w + box[0] + in]) && white(pixels[y * w + box[2] - in]);
+        int in = Math.max(1, Math.min(box[2] - box[0], box[3] - box[1]) / 20);
+        int[] sides = {pixels[(box[1] + in) * w + x], pixels[(box[3] - in) * w + x],
+                pixels[y * w + box[0] + in], pixels[y * w + box[2] - in]};
+        for (int side : sides) {
+            if (Color.alpha(side) <= 200 || distance(side, sides[0]) > 24) return 0;
+        }
+        return sides[0];
     }
 
-    /** Clears the white and empty pixels connected to the border; white inside a logo stays. */
-    private static void clear(int[] pixels, int w, int h) {
+    /** Clears the tile and empty pixels connected to the border; the same color inside stays. */
+    private static void clear(int[] pixels, int w, int h, int tile) {
         int[] queue = new int[w * h];
         boolean[] seen = new boolean[w * h];
+        boolean[] gone = new boolean[w * h];
         int end = 0;
         for (int i = 0; i < w * h; i++) {
             if (i % w == 0 || i % w == w - 1 || i < w || i >= w * (h - 1)) {
@@ -362,14 +444,25 @@ public final class Shortcuts {
         }
         for (int at = 0; at < end; at++) {
             int i = queue[at], p = pixels[i];
-            if (Color.alpha(p) > 32 && !white(p)) continue;
+            if (Color.alpha(p) > 32 && distance(p, tile) > 40) continue;
             pixels[i] = 0;
+            gone[i] = true;
             int[] near = {i % w == 0 ? -1 : i - 1, i % w == w - 1 ? -1 : i + 1, i - w, i + w};
             for (int n : near) {
                 if (n < 0 || n >= w * h || seen[n]) continue;
                 seen[n] = true;
                 queue[end++] = n;
             }
+        }
+        // Fade the pixels that blend into the tile, or they would leave a rim of its color.
+        for (int i = 0; i < w * h; i++) {
+            if (gone[i]) continue;
+            boolean edge = (i % w > 0 && gone[i - 1]) || (i % w < w - 1 && gone[i + 1])
+                    || (i >= w && gone[i - w]) || (i < w * (h - 1) && gone[i + w]);
+            int away = distance(pixels[i], tile);
+            if (!edge || away >= 128) continue;
+            int alpha = Color.alpha(pixels[i]) * away / 128;
+            pixels[i] = (pixels[i] & 0x00FFFFFF) | (alpha << 24);
         }
     }
 }

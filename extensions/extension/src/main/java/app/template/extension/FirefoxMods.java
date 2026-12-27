@@ -51,6 +51,8 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.WeakHashMap;
+import java.lang.ref.WeakReference;
+import android.view.ViewTreeObserver;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -177,19 +179,61 @@ public final class FirefoxMods {
             mine.edit().remove("transparency").apply();
 
             View root = activity.getWindow().getDecorView();
-            // Redraw on focus changes, so the weather pill hides behind search and dialogs.
-            root.getViewTreeObserver().addOnWindowFocusChangeListener(focus -> root.invalidate());
-            root.getViewTreeObserver().addOnPreDrawListener(() -> {
-                settingsShown = false;
-                boolean moved = cards(activity, root);
-                header(activity, root);
-                Backdrop.window(activity, settingsShown ? settingsColor(activity) : surfaceOf(activity));
-                Weather.update(activity, root);
-                style(activity, root);
-                // Skip a frame with full-width rows, so they never visibly jump into place.
-                return !moved;
-            });
+            watch(activity, root);
         });
+    }
+
+    /*
+     * A theme change creates the activity again but can keep the same window, so listeners of
+     * the old activity stay on it. Each window must only ever have one set, or every theme
+     * change makes each frame slower and lets old colors fight the new ones.
+     */
+    private static final WeakHashMap<View, WeakReference<ViewTreeObserver.OnPreDrawListener>>
+            DRAWING = new WeakHashMap<>();
+    private static final WeakHashMap<View,
+            WeakReference<ViewTreeObserver.OnWindowFocusChangeListener>> FOCUS = new WeakHashMap<>();
+
+    private static void watch(Activity activity, View root) {
+        ViewTreeObserver observer = root.getViewTreeObserver();
+        WeakReference<ViewTreeObserver.OnPreDrawListener> draw = DRAWING.get(root);
+        if (draw != null && draw.get() != null) observer.removeOnPreDrawListener(draw.get());
+        WeakReference<ViewTreeObserver.OnWindowFocusChangeListener> focus = FOCUS.get(root);
+        if (focus != null && focus.get() != null) {
+            observer.removeOnWindowFocusChangeListener(focus.get());
+        }
+        // Redraw on focus changes, so the weather pill hides behind search and dialogs.
+        ViewTreeObserver.OnWindowFocusChangeListener focused = has -> root.invalidate();
+        ViewTreeObserver.OnPreDrawListener drawing = () -> {
+            if (activity.isDestroyed()) return true;
+            settingsShown = false;
+            boolean moved = cards(activity, root);
+            header(activity, root);
+            Backdrop.window(activity, surfaceOf(activity));
+            Weather.update(activity, root);
+            style(activity, root);
+            // Skip a frame with full-width rows, so they never visibly jump into place.
+            return !moved;
+        };
+        observer.addOnWindowFocusChangeListener(focused);
+        observer.addOnPreDrawListener(drawing);
+        FOCUS.put(root, new WeakReference<>(focused));
+        DRAWING.put(root, new WeakReference<>(drawing));
+    }
+
+    /** The first settings page's views, the only page that goes without descriptions. */
+    private static final WeakHashMap<View, Boolean> MAIN_PAGES = new WeakHashMap<>();
+
+    /** Called from SettingsFragment.onViewCreated. */
+    public static void mainPage(View view) {
+        MAIN_PAGES.put(view, true);
+    }
+
+    private static boolean onMainPage(View view) {
+        for (View v = view; v != null;
+                v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+            if (MAIN_PAGES.containsKey(v)) return true;
+        }
+        return false;
     }
 
     private static final WeakHashMap<View, Integer> HEIGHTS = new WeakHashMap<>();
@@ -214,7 +258,7 @@ public final class FirefoxMods {
 
     private static boolean card(Activity activity, ViewGroup list) {
         boolean moved = false;
-        boolean main = mainSettings(activity, list.getRootView());
+        boolean main = onMainPage(list);
         // Child order can differ from screen order while the list recycles rows.
         View[] rows = new View[list.getChildCount()];
         for (int i = 0; i < rows.length; i++) rows[i] = list.getChildAt(i);
@@ -232,25 +276,18 @@ public final class FirefoxMods {
 
         for (int i = 0; i < rows.length; i++) {
             View row = rows[i];
+            // Before the check below, so that no row of the first page keeps its description.
+            // Radio rows are left to radio().
+            if (main && find(activity, row, "radio_button") == null
+                    && hide(row.findViewById(android.R.id.summary))) {
+                moved = true;
+            }
             // Section headings are the only rows that can't be tapped. Disabled rows still can.
             if (!row.isClickable() || !(row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) {
                 continue;
             }
-            radio(activity, row);
+            moved |= radio(activity, row);
             rename(activity, row);
-            // No descriptions on the first page only. Radio rows are left to radio().
-            if (find(activity, row, "radio_button") == null) {
-                View summary = row.findViewById(android.R.id.summary);
-                if (main) {
-                    if (hide(summary)) {
-                        NO_SUMMARY.put(summary, true);
-                        moved = true;
-                    }
-                } else if (summary != null && NO_SUMMARY.remove(summary) != null) {
-                    summary.setVisibility(View.VISIBLE);
-                    moved = true;
-                }
-            }
             // At the edge of the screen the neighbour may exist but not be attached yet.
             boolean first = i == 0 ? !list.canScrollVertically(-1) : !rows[i - 1].isClickable();
             boolean last = i == rows.length - 1 ? !list.canScrollVertically(1)
@@ -337,25 +374,30 @@ public final class FirefoxMods {
         return found != null ? found : row.findViewById(android.R.id.summary);
     }
 
-    /** A line under the chosen opening screen saying what it does. */
-    private static void describe(Activity activity, View row, String key, boolean checked) {
+    /** A line under each opening screen choice saying what it does. True if it changed. */
+    private static boolean describe(Activity activity, View row, String key) {
         View summary = summary(activity, row);
-        if (!(summary instanceof TextView)) return;
-        String text = key.equals(FreshStart.KEY) ? "Open a clean new tab and close your old ones"
-                : key.endsWith("_always") ? "Every time, open your homepage"
-                : key.endsWith("_never") ? "Pick up on the page you were viewing"
-                : "Your last tab, or the homepage after four hours away";
-        int wanted = checked ? View.VISIBLE : View.GONE;
-        if (summary.getVisibility() != wanted) summary.setVisibility(wanted);
-        if (checked && !text.contentEquals(((TextView) summary).getText())) {
-            ((TextView) summary).setText(text);
+        if (!(summary instanceof TextView)) return false;
+        String text = key.equals(FreshStart.KEY) ? "Close old tabs and start with a new one"
+                : key.endsWith("_always") ? "Always open your homepage"
+                : key.endsWith("_never") ? "Continue where you left off"
+                : "Homepage after four hours away";
+        boolean changed = false;
+        if (summary.getVisibility() != View.VISIBLE) {
+            summary.setVisibility(View.VISIBLE);
+            changed = true;
         }
+        if (!text.contentEquals(((TextView) summary).getText())) {
+            ((TextView) summary).setText(text);
+            changed = true;
+        }
+        return changed;
     }
 
-    private static void radio(Activity activity, View row) {
+    private static boolean radio(Activity activity, View row) {
         View button = find(activity, row, "radio_button");
         View title = find(activity, row, "title");
-        if (!(button instanceof RadioButton) || !(title instanceof TextView)) return;
+        if (!(button instanceof RadioButton) || !(title instanceof TextView)) return false;
         CharSequence shown = ((TextView) title).getText();
         String[][] choices = {
                 {"opening_screen_homepage", "pref_key_start_on_home_always"},
@@ -370,15 +412,15 @@ public final class FirefoxMods {
         // The toolbar shortcut list also has a "Homepage" choice. Leave that one alone.
         if (key == null || (key.equals("pref_key_start_on_home_always")
                 && !openingScreen(activity, row))) {
-            return;
+            return false;
         }
         SharedPreferences prefs =
                 activity.getSharedPreferences("fenix_preferences", Activity.MODE_PRIVATE);
-        describe(activity, row, key,
-                prefs.getBoolean(key, ((RadioButton) button).isChecked()));
-        if (!prefs.contains(key)) return;
+        boolean changed = describe(activity, row, key);
+        if (!prefs.contains(key)) return changed;
         boolean wanted = prefs.getBoolean(key, false);
         if (((RadioButton) button).isChecked() != wanted) ((RadioButton) button).setChecked(wanted);
+        return changed;
     }
 
     /**
@@ -502,19 +544,9 @@ public final class FirefoxMods {
     private static boolean settingsShown;
     private static final WeakHashMap<View, Drawable> HEADERS = new WeakHashMap<>();
 
-    /** The light settings page: the homepage menu's soft accent color. */
-    private static int page(Context context) {
-        return themed(context, android.R.color.system_accent1_50, 0xFFF0ECF8);
-    }
-
     private static boolean night(Context context) {
         return (context.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-    }
-
-    /** The settings page in the theme in use: tinted in light mode, the browser's own when dark. */
-    private static int settingsColor(Context context) {
-        return night(context) ? surfaceOf(context) : page(context);
     }
 
     /** The browser's background: black in the darkest theme, else its surface color. */
@@ -530,29 +562,18 @@ public final class FirefoxMods {
                 && ((ColorDrawable) view.getBackground()).getColor() == color;
     }
 
-    /** Colors the top bar like the settings page, and puts it back on leaving. */
+    /** Colors the top bar like the page below it: settings, the menu editor, app icons. */
     private static void header(Activity activity, View root) {
         View bar = find(activity, root, "navigationToolbar");
         if (bar == null) return;
-        if (settingsShown) {
+        if (settingsShown || !Backdrop.secret(activity)) {
             if (!HEADERS.containsKey(bar)) HEADERS.put(bar, bar.getBackground());
-            int color = settingsColor(activity);
+            int color = surfaceOf(activity);
             if (!painted(bar, color)) bar.setBackgroundColor(color);
         } else if (HEADERS.containsKey(bar)) {
             bar.setBackground(HEADERS.remove(bar));
         }
     }
-
-    /** True on the first settings page, the only one that goes without descriptions. */
-    private static boolean mainSettings(Activity activity, View root) {
-        View bar = find(activity, root, "navigationToolbar");
-        Object shown = bar == null ? null : Reflect.call(bar, "getTitle");
-        String settings = text(activity, "settings");
-        return shown != null && settings != null && settings.contentEquals((CharSequence) shown);
-    }
-
-    /** Summaries this class hid, to show again if the row turns out to be on another page. */
-    private static final WeakHashMap<View, Boolean> NO_SUMMARY = new WeakHashMap<>();
 
     /** Returns true if rows moved, so that frame must not be shown. */
     private static boolean cards(Activity activity, View view) {
@@ -562,7 +583,7 @@ public final class FirefoxMods {
             View list = find(activity, group, "recycler_view");
             if (!(list instanceof ViewGroup)) return false;
             settingsShown = true;
-            int color = settingsColor(activity);
+            int color = surfaceOf(activity);
             if (!painted(group, color)) group.setBackgroundColor(color);
             clearBottom(activity, (ViewGroup) list);
             return card(activity, (ViewGroup) list);
@@ -739,13 +760,22 @@ public final class FirefoxMods {
         }
     }
 
-    /** The toolbar background: surface container on Android 16+, neutral tone before. */
+    private static int surfaceId;
+
+    /**
+     * The color Firefox's own menu, menu editor and app icon screen are drawn on. Read from
+     * Firefox's resources, so it follows Material You, a picked palette and the plain theme.
+     */
     private static int surface(Context context) {
-        boolean night = (context.getResources().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        if (surfaceId == 0) {
+            surfaceId = context.getResources()
+                    .getIdentifier("fx_mobile_surface", "color", context.getPackageName());
+        }
+        if (surfaceId != 0) return context.getColor(surfaceId);
+        boolean night = night(context);
         int id = Build.VERSION.SDK_INT >= 36 ? (night ? 0x0106009b : 0x01060070)
                 : (night ? 0x01060028 : 0x0106001f);
-        return themed(context, id, night ? 0xFF1D1B1F : 0xFFFCFBFF);
+        return themed(context, id, night ? 0xFF1D1B1F : 0xFFF7F6FB);
     }
 
     /** Per view: {top we left it at, pixels we moved it}. */
