@@ -234,6 +234,48 @@ val pillAndWallpaperPatch = patch(
             "invoke-static/range { p0 .. p0 }, $MODS->install(Landroid/app/Activity;)V",
         )
 
+        // No descriptions on the first settings page. Its own class says which page that is.
+        val settingsPage = mutableClassDefBy("Lorg/mozilla/fenix/settings/SettingsFragment;").methods
+            .firstOrNull { it.name == "onViewCreated" }
+            ?: throw PatchException("Main settings page not found.")
+        settingsPage.addInstructions(
+            0,
+            "invoke-static/range { p1 .. p1 }, $MODS->mainPage(Landroid/view/View;)V",
+        )
+
+        // Radio rows with a description: title and text stacked and centered, like the
+        // two-line rows of Android's settings. Rows without one look as before.
+        val radioLayouts = listDecodableFiles("res/**").filter {
+            it.startsWith("res/layout") && it.endsWith("/preference_widget_radiobutton.xml")
+        }
+        if (radioLayouts.isEmpty()) throw PatchException("Radio row layout not found.")
+        radioLayouts.forEach { path ->
+            document(path).use { xml ->
+                val all = xml.getElementsByTagName("*")
+                val views = (0 until all.length).map { all.item(it) as Element }
+                fun view(id: String) = views.firstOrNull { it.getAttribute("android:id").endsWith(id) }
+                    ?: throw PatchException("Radio row view not found: $id")
+
+                xml.documentElement.apply {
+                    setAttribute("android:minHeight", "56dp")
+                    setAttribute("android:paddingTop", "8dp")
+                    setAttribute("android:paddingBottom", "8dp")
+                }
+                view("id/radio_button").setAppAttribute("layout_constraintBottom_toBottomOf", "parent")
+                view("id/title").apply {
+                    removeAttribute("android:minHeight")
+                    removeAttribute("app:layout_constraintTop_toTopOf")
+                    setAppAttribute("layout_constraintTop_toTopOf", "parent")
+                    setAppAttribute("layout_constraintBottom_toTopOf", "@id/widget_summary")
+                    setAppAttribute("layout_constraintVertical_chainStyle", "packed")
+                }
+                view("id/widget_summary").apply {
+                    setAttribute("android:textSize", "14sp")
+                    setAttribute("android:layout_marginTop", "2dp")
+                }
+            }
+        }
+
         // The default homepage background has its own colors (pink in light mode), so it did
         // not match the status bar. Give it the browser's surface color.
         val gradient = mutableClassDefBy("Lorg/mozilla/fenix/home/ui/WallpaperBackgroundKt;").methods

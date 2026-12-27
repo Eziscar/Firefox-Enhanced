@@ -12,6 +12,7 @@ import app.morphe.patcher.patch.classDefByStrings
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
+import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
@@ -37,7 +38,7 @@ private val FIREFOX_ICONS = Compatibility(
 val shortcutIconsPatch = patch(
     name = "Load shortcut icons",
     description = "Sharp shortcut icons that show at once from a saved copy, with no gray " +
-        "circle behind plain logos.",
+        "circle or tile behind logos.",
     default = true,
 ) {
     compatibleWith(FIREFOX_ICONS)
@@ -106,6 +107,30 @@ val shortcutIconsPatch = patch(
 
         // No circle and no shadow behind the icon; the icon gets the whole circle's space.
         val card = topSite("TopSiteFaviconCard-")
+
+        // The card remembers a value itself; use the same two composer methods.
+        val calls = card.instructionsOrNull!!.toList().mapNotNull {
+            if (it.opcode != Opcode.INVOKE_INTERFACE) null
+            else (it as ReferenceInstruction).reference as MethodReference
+        }
+        val read = calls.firstOrNull {
+            it.parameterTypes.isEmpty() && it.returnType == "Ljava/lang/Object;"
+        } ?: throw PatchException("Composer read method not found.")
+        val write = calls.firstOrNull {
+            it.definingClass == read.definingClass && it.returnType == "V" &&
+                it.parameterTypes.map { type -> type.toString() } == listOf("Ljava/lang/Object;")
+        } ?: throw PatchException("Composer write method not found.")
+        val extension = mutableClassDefBy(SHORTCUTS).methods
+        mapOf("composerRead" to read.name, "composerWrite" to write.name).forEach { (name, value) ->
+            extension.first { it.name == name }.addInstructions(
+                0,
+                """
+                    const-string v0, "$value"
+                    return-object v0
+                """,
+            )
+        }
+
         val shadow = card.instructionsOrNull!!.toList().indexOfFirst {
             (it as? NarrowLiteralInstruction)?.narrowLiteral == 6f.toRawBits()
         }
