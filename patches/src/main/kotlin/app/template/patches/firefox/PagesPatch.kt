@@ -13,6 +13,7 @@ import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.smali.ExternalLabel
+import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
@@ -168,10 +169,17 @@ val menuAndWallpaperPatch = patch(
                     call.parameterTypes.size == 2 && call.parameterTypes[0].toString() == composer
             } ?: throw PatchException("Wallpaper page layout not found.")
             val register = (body[space] as Instruction35c).registerC
+            // The page's "selected" action and current wallpaper are passed in to this method.
+            val parameters = method.parameterTypes.map { it.toString() }
+            fun parameter(type: String) = parameters.indexOf(type).also {
+                if (it < 0) throw PatchException("Wallpaper page parameter not found: $type")
+            } + if (AccessFlags.STATIC.isSet(method.accessFlags)) 0 else 1
+            val onSelect = parameter("Lkotlin/jvm/functions/Function1;")
+            val selected = parameter("Lorg/mozilla/fenix/wallpapers/Wallpaper;")
             method.addInstructions(
                 space + 1,
-                "invoke-static/range { v$register .. v$register }, " +
-                    "$EXT/Wallpapers;->section(Ljava/lang/Object;)V",
+                "invoke-static { v$register, p$onSelect, p$selected }, $EXT/Wallpapers;->" +
+                    "section(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)V",
             )
             found = true
         }
