@@ -7,13 +7,13 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Outline;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
-import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -25,18 +25,18 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 
-/** A "Custom" section above Firefox's wallpapers, holding the two newest own photos. */
+/** A "Custom" section inside Firefox's wallpaper page, holding the two newest own photos. */
 public final class Wallpapers {
     private Wallpapers() {}
 
-    public static View wrap(View page) {
-        Context context = page.getContext();
-        LinearLayout all = new LinearLayout(context);
-        all.setOrientation(LinearLayout.VERTICAL);
-        all.setBackgroundColor(Reflect.themed(context, android.R.attr.colorBackground, 0));
-        all.addView(new Section(context));
-        all.addView(page, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        return all;
+    /** Called while the page's scrolling column is being built, before its first group. */
+    public static void section(Object composer) {
+        Compose.view(composer, context -> {
+            View section = new Section(context);
+            section.setLayoutParams(new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            return section;
+        });
     }
 
     private static File photo(Context context, int slot) {
@@ -113,19 +113,27 @@ public final class Wallpapers {
         }
     }
 
+    /**
+     * Drawn with the measurements of Firefox's own wallpaper tiles: 80dp wide, 1.1 times as wide
+     * as tall, 8dp corners, a small shadow and a 4dp ring around the one in use.
+     */
     private static final class Section extends LinearLayout {
         private final float dp;
+        private final boolean large;
 
         Section(Context context) {
             super(context);
             dp = context.getResources().getDisplayMetrics().density;
+            large = context.getResources().getConfiguration().screenWidthDp >= 600;
             setOrientation(VERTICAL);
-            setPadding(px(16), px(12), px(16), px(8));
+            setPadding(0, 0, 0, px(large ? 40 : 32));
+            setClipChildren(false);
+            setClipToPadding(false);
             render();
         }
 
-        private int px(int value) {
-            return (int) (value * dp);
+        private int px(float value) {
+            return Math.round(value * dp);
         }
 
         @Override
@@ -138,25 +146,30 @@ public final class Wallpapers {
         private void render() {
             removeAllViews();
             Context context = getContext();
+            int accent = accent(context);
             TextView title = new TextView(context);
             title.setText("Custom");
             title.setTextSize(16);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             title.setTextColor(Reflect.themed(context, android.R.attr.textColorPrimary, 0xFF888888));
-            title.setPadding(0, 0, 0, px(8));
+            title.setPadding(0, 0, 0, px(large ? 16 : 12));
             addView(title);
 
             LinearLayout row = new LinearLayout(context);
+            row.setClipChildren(false);
+            row.setClipToPadding(false);
             TextView plus = new TextView(context);
             plus.setText("+");
-            plus.setTextSize(32);
+            plus.setTextSize(28);
             plus.setGravity(Gravity.CENTER);
-            plus.setTextColor(Reflect.themed(context, android.R.attr.colorAccent, 0xFF7B61FF));
+            plus.setTextColor(accent);
             plus.setContentDescription("Add a photo");
-            GradientDrawable outline = new GradientDrawable();
-            outline.setColor(0x14888888);
-            outline.setCornerRadius(px(8));
-            outline.setStroke(px(1), 0x66888888);
-            plus.setBackground(outline);
+            GradientDrawable back = new GradientDrawable();
+            back.setColor(Reflect.system(context, Reflect.night(context)
+                    ? "system_neutral1_800" : "system_neutral1_100",
+                    Reflect.night(context) ? 0xFF2B2930 : 0xFFECE6F0));
+            back.setCornerRadius(8 * dp);
+            plus.setBackground(back);
             plus.setOnClickListener(v -> context.startActivity(new Intent()
                     .setClassName(context, FirefoxMods.OptionActivity.class.getName())
                     .setAction("custom_wallpaper")));
@@ -166,10 +179,7 @@ public final class Wallpapers {
                     .getString("pref_key_current_wallpaper", "");
             for (int slot = 1; slot <= 2; slot++) {
                 File file = photo(context, slot);
-                if (!file.exists()) {
-                    tile(row, new View(context));
-                    continue;
-                }
+                if (!file.exists()) continue;
                 BitmapFactory.Options options = new BitmapFactory.Options();
                 options.inSampleSize = 4;
                 ImageView image = new ImageView(context);
@@ -185,8 +195,8 @@ public final class Wallpapers {
                 });
                 if (current.equals("fxmods_custom_" + file.lastModified())) {
                     GradientDrawable mark = new GradientDrawable();
-                    mark.setCornerRadius(px(8));
-                    mark.setStroke(px(3), Reflect.themed(context, android.R.attr.colorAccent, 0xFF7B61FF));
+                    mark.setCornerRadius(8 * dp);
+                    mark.setStroke(px(4), accent);
                     image.setForeground(mark);
                 }
                 int chosen = slot;
@@ -199,13 +209,18 @@ public final class Wallpapers {
             addView(row);
         }
 
-        /** Three equal columns, shaped like Firefox's wallpaper previews. */
         private void tile(LinearLayout row, View view) {
-            FrameLayout cell = new FrameLayout(getContext());
-            cell.setPadding(px(4), 0, px(4), 0);
-            int width = (getResources().getDisplayMetrics().widthPixels - px(32)) / 3 - px(8);
-            cell.addView(view, new FrameLayout.LayoutParams(width, width * 11 / 9));
-            row.addView(cell, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+            view.setElevation(3 * dp);
+            LayoutParams size = new LayoutParams(px(80), px(80 / 1.1f));
+            size.setMarginEnd(px(large ? 16 : 12));
+            row.addView(view, size);
+        }
+
+        private static int accent(Context context) {
+            int attr = context.getResources()
+                    .getIdentifier("colorPrimary", "attr", context.getPackageName());
+            int fallback = Reflect.themed(context, android.R.attr.colorAccent, 0xFF7B61FF);
+            return attr == 0 ? fallback : Reflect.themed(context, attr, fallback);
         }
     }
 }

@@ -71,6 +71,8 @@ public final class FirefoxMods {
     private static final String SCROLL = "scroll";
     private static final String SPACING = "spacing";
     private static final String PROGRESS = "progress";
+    /** Loading line thickness, in tenths of a dp. */
+    private static final String PROGRESS_WIDTH = "progress_width";
 
     private static final String[] SHAPES = {"Pill", "Rounded", "Soft square", "Off (normal Firefox bar)"};
     private static final int[] CORNERS_DP = {40, 20, 10, 0};
@@ -743,7 +745,8 @@ public final class FirefoxMods {
             if (away > 0) fill = start[1];
             if (!curved) round = radius * away;
         }
-        LoadingBar.active = prefs.getInt(PROGRESS, 0) == 1 && curved && radius > 0;
+        LoadingBar.active = prefs.getInt(PROGRESS, 0) == 1;
+        LoadingBar.thickness = prefs.getInt(PROGRESS_WIDTH, 20) / 10f;
         LoadingBar.redraw = wedges::invalidateSelf;
         wedges.accent = Reflect.system(activity,
                 Reflect.night(activity) ? "system_accent1_200" : "system_accent1_600", 0xFF7B61FF);
@@ -760,7 +763,7 @@ public final class FirefoxMods {
 
         void update(float x, float y, float w, float r, boolean top, int color, float fill) {
             String next = x + "," + y + "," + w + "," + r + "," + top + "," + color + "," + fill
-                    + "," + LoadingBar.value + "," + LoadingBar.active;
+                    + "," + LoadingBar.value + "," + LoadingBar.active + "," + LoadingBar.thickness;
             if (next.equals(last)) return;
             last = next;
             this.x = x;
@@ -839,6 +842,12 @@ public final class FirefoxMods {
             paint.setColor(base);
             canvas.drawRect(0, 0, w, top, paint);
             if (prefs.getInt(CORNER_STYLE, 1) == 1) Wedges.draw(canvas, paint, 0, top, w, r, true);
+            if (prefs.getInt(PROGRESS, 0) == 1) {
+                int line = Reflect.system(getContext(), Reflect.night(getContext())
+                        ? "system_accent1_200" : "system_accent1_600", 0xFF7B61FF);
+                LoadingBar.line(canvas, 0, top, w, design == 1 ? r : 0, true, line,
+                        prefs.getInt(PROGRESS_WIDTH, 20) / 10f, 60);
+            }
             paint.setColor((accent & 0x00FFFFFF) | 0x40000000);
             canvas.drawRoundRect(new RectF(24 * dp, 7 * dp, w - 24 * dp, top - 5 * dp),
                     14 * dp, 14 * dp, paint);
@@ -1077,7 +1086,7 @@ public final class FirefoxMods {
                 fallback = 1;
             } else if (key.equals(PROGRESS)) {
                 title = "Loading bar";
-                names = new String[] {"Default", "Along the rounded corners"};
+                names = new String[] {"Firefox default", "Thin line, follows the corners"};
             } else if (key.equals(SCROLL)) {
                 title = "When scrolling";
                 names = new String[] {"Keep the address bar", "Hide it completely",
@@ -1133,11 +1142,17 @@ public final class FirefoxMods {
                     group.addView(button);
                 }
                 group.check(prefs.getInt(key, fallback) + 1);
+                LinearLayout thick = key.equals(PROGRESS) ? thickness(context, prefs, preview) : null;
+                if (thick != null) {
+                    thick.setVisibility(prefs.getInt(key, fallback) == 1 ? View.VISIBLE : View.GONE);
+                }
                 group.setOnCheckedChangeListener((g, id) -> {
                     prefs.edit().putInt(key, id - 1).apply();
+                    if (thick != null) thick.setVisibility(id - 1 == 1 ? View.VISIBLE : View.GONE);
                     preview.invalidate();
                 });
                 layout.addView(group);
+                if (thick != null) layout.addView(thick);
             } else {
                 final int low = min;
                 TextView label = new TextView(context);
@@ -1165,6 +1180,38 @@ public final class FirefoxMods {
             ScrollView scroll = new ScrollView(context);
             scroll.addView(layout);
             builder.setView(scroll).setPositiveButton("Done", null).show();
+        }
+
+        /** A slider from 1 to 4 dp in half steps; the preview above follows it. */
+        private LinearLayout thickness(Context context, SharedPreferences prefs, View preview) {
+            float dp = getResources().getDisplayMetrics().density;
+            LinearLayout box = new LinearLayout(context);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(0, (int) (12 * dp), 0, 0);
+            TextView label = new TextView(context);
+            int now = prefs.getInt(PROGRESS_WIDTH, 20);
+            label.setText("Thickness: " + now / 10f + " dp");
+            SeekBar seek = new SeekBar(context);
+            seek.setMax(6);
+            seek.setProgress((now - 10) / 5);
+            seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                    int width = 10 + value * 5;
+                    label.setText("Thickness: " + width / 10f + " dp");
+                    prefs.edit().putInt(PROGRESS_WIDTH, width).apply();
+                    preview.invalidate();
+                }
+
+                @Override
+                public void onStartTrackingTouch(SeekBar bar) {}
+
+                @Override
+                public void onStopTrackingTouch(SeekBar bar) {}
+            });
+            box.addView(label);
+            box.addView(seek);
+            return box;
         }
 
         @Override

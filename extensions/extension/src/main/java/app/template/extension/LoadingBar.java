@@ -6,7 +6,7 @@ import android.graphics.Path;
 import android.graphics.PathMeasure;
 import android.graphics.RectF;
 
-/** The page loading line, drawn along the rounded corners of the address bar. */
+/** The thin page loading line, drawn along the address bar and its corners. */
 public final class LoadingBar {
     private LoadingBar() {}
 
@@ -24,14 +24,26 @@ public final class LoadingBar {
         return active ? 0 : progress;
     }
 
+    /** Line thickness in dp, set from the user's choice. */
+    static float thickness = 2;
+
     static void draw(Canvas canvas, float x, float y, float w, float r, boolean top, int color) {
-        if (!active || value <= 0 || value >= 100 || r <= 0 || w <= 0) return;
+        if (!active || value <= 0 || value >= 100 || w <= 0) return;
+        line(canvas, x, y, w, r, top, color, thickness, value);
+    }
+
+    /** The line along the address bar's edge; also used by the preview in the options. */
+    static void line(Canvas canvas, float x, float y, float w, float r, boolean top, int color,
+            float thick, int percent) {
         float dp = android.content.res.Resources.getSystem().getDisplayMetrics().density;
         // Inside the address bar's color, so the line stays visible on any page.
-        float edge = top ? y - 1.5f * dp : y + 1.5f * dp;
+        float edge = top ? y - thick / 2 * dp : y + thick / 2 * dp;
         float d = 2 * r;
         Path path = new Path();
-        if (top) {
+        if (r < 1) {
+            path.moveTo(x, edge);
+            path.lineTo(x + w, edge);
+        } else if (top) {
             path.moveTo(x, edge + r);
             path.arcTo(new RectF(x, edge, x + d, edge + d), 180, 90);
             path.lineTo(x + w - r, edge);
@@ -44,11 +56,11 @@ public final class LoadingBar {
         }
         PathMeasure measure = new PathMeasure(path, false);
         Path done = new Path();
-        measure.getSegment(0, measure.getLength() * value / 100f, done, true);
+        measure.getSegment(0, measure.getLength() * percent / 100f, done, true);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeWidth(3 * dp);
+        paint.setStrokeWidth(thick * dp);
         paint.setColor(color);
         canvas.drawPath(done, paint);
     }
