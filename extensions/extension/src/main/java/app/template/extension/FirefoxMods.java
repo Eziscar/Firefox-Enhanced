@@ -162,6 +162,7 @@ public final class FirefoxMods {
                 .putBoolean("pref_key_enable_menu_customization_screen", true)
                 .apply();
         // Post so that Firefox finishes setting up its window first.
+        Backdrop.remember(activity);
         new Handler(Looper.getMainLooper()).post(() -> {
             // Firefox only shows this switch in Nightly, so turn the feature on here.
             activity.getSharedPreferences("fenix_preferences", Activity.MODE_PRIVATE)
@@ -182,6 +183,7 @@ public final class FirefoxMods {
                 settingsShown = false;
                 boolean moved = cards(activity, root);
                 header(activity, root);
+                Backdrop.window(activity, settingsShown ? settingsColor(activity) : surfaceOf(activity));
                 Weather.update(activity, root);
                 style(activity, root);
                 // Skip a frame with full-width rows, so they never visibly jump into place.
@@ -212,6 +214,7 @@ public final class FirefoxMods {
 
     private static boolean card(Activity activity, ViewGroup list) {
         boolean moved = false;
+        boolean main = mainSettings(activity, list.getRootView());
         // Child order can differ from screen order while the list recycles rows.
         View[] rows = new View[list.getChildCount()];
         for (int i = 0; i < rows.length; i++) rows[i] = list.getChildAt(i);
@@ -235,9 +238,18 @@ public final class FirefoxMods {
             }
             radio(activity, row);
             rename(activity, row);
-            // No descriptions. Radio rows are left to radio(), which shows the chosen one's.
+            // No descriptions on the first page only. Radio rows are left to radio().
             if (find(activity, row, "radio_button") == null) {
-                moved |= hide(row.findViewById(android.R.id.summary));
+                View summary = row.findViewById(android.R.id.summary);
+                if (main) {
+                    if (hide(summary)) {
+                        NO_SUMMARY.put(summary, true);
+                        moved = true;
+                    }
+                } else if (summary != null && NO_SUMMARY.remove(summary) != null) {
+                    summary.setVisibility(View.VISIBLE);
+                    moved = true;
+                }
             }
             // At the edge of the screen the neighbour may exist but not be attached yet.
             boolean first = i == 0 ? !list.canScrollVertically(-1) : !rows[i - 1].isClickable();
@@ -320,7 +332,8 @@ public final class FirefoxMods {
     }
 
     private static View summary(Activity activity, View row) {
-        View found = find(activity, row, "summary");
+        View found = find(activity, row, "widget_summary");
+        if (found == null) found = find(activity, row, "summary");
         return found != null ? found : row.findViewById(android.R.id.summary);
     }
 
@@ -357,7 +370,6 @@ public final class FirefoxMods {
         // The toolbar shortcut list also has a "Homepage" choice. Leave that one alone.
         if (key == null || (key.equals("pref_key_start_on_home_always")
                 && !openingScreen(activity, row))) {
-            hide(summary(activity, row));
             return;
         }
         SharedPreferences prefs =
@@ -500,19 +512,47 @@ public final class FirefoxMods {
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
 
+    /** The settings page in the theme in use: tinted in light mode, the browser's own when dark. */
+    private static int settingsColor(Context context) {
+        return night(context) ? surfaceOf(context) : page(context);
+    }
+
+    /** The browser's background: black in the darkest theme, else its surface color. */
+    static int surfaceOf(Context context) {
+        boolean oled = night(context) && context
+                .getSharedPreferences("fenix_preferences", Context.MODE_PRIVATE)
+                .getBoolean("pref_key_oled_theme", false);
+        return oled ? 0xFF000000 : surface(context);
+    }
+
+    private static boolean painted(View view, int color) {
+        return view.getBackground() instanceof ColorDrawable
+                && ((ColorDrawable) view.getBackground()).getColor() == color;
+    }
+
     /** Colors the top bar like the settings page, and puts it back on leaving. */
     private static void header(Activity activity, View root) {
         View bar = find(activity, root, "navigationToolbar");
         if (bar == null) return;
-        if (settingsShown && !night(activity)) {
-            if (!HEADERS.containsKey(bar)) {
-                HEADERS.put(bar, bar.getBackground());
-                bar.setBackgroundColor(page(activity));
-            }
+        if (settingsShown) {
+            if (!HEADERS.containsKey(bar)) HEADERS.put(bar, bar.getBackground());
+            int color = settingsColor(activity);
+            if (!painted(bar, color)) bar.setBackgroundColor(color);
         } else if (HEADERS.containsKey(bar)) {
             bar.setBackground(HEADERS.remove(bar));
         }
     }
+
+    /** True on the first settings page, the only one that goes without descriptions. */
+    private static boolean mainSettings(Activity activity, View root) {
+        View bar = find(activity, root, "navigationToolbar");
+        Object shown = bar == null ? null : Reflect.call(bar, "getTitle");
+        String settings = text(activity, "settings");
+        return shown != null && settings != null && settings.contentEquals((CharSequence) shown);
+    }
+
+    /** Summaries this class hid, to show again if the row turns out to be on another page. */
+    private static final WeakHashMap<View, Boolean> NO_SUMMARY = new WeakHashMap<>();
 
     /** Returns true if rows moved, so that frame must not be shown. */
     private static boolean cards(Activity activity, View view) {
@@ -522,10 +562,8 @@ public final class FirefoxMods {
             View list = find(activity, group, "recycler_view");
             if (!(list instanceof ViewGroup)) return false;
             settingsShown = true;
-            if (!night(activity) && !(group.getBackground() instanceof ColorDrawable
-                    && ((ColorDrawable) group.getBackground()).getColor() == page(activity))) {
-                group.setBackgroundColor(page(activity));
-            }
+            int color = settingsColor(activity);
+            if (!painted(group, color)) group.setBackgroundColor(color);
             clearBottom(activity, (ViewGroup) list);
             return card(activity, (ViewGroup) list);
         }
@@ -687,7 +725,7 @@ public final class FirefoxMods {
     }
 
     /** A color of the accent palette, so our drawings match Firefox's menus. */
-    private static int themed(Context context, int id, int fallback) {
+    static int themed(Context context, int id, int fallback) {
         if (Build.VERSION.SDK_INT < 31) return fallback;
         try {
             if (!(Boolean) Class.forName("app.fxaccent.FxColors").getMethod("enabled").invoke(null)) {

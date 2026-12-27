@@ -1,13 +1,19 @@
 package app.template.extension;
 
+import android.animation.ObjectAnimator;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
@@ -99,21 +105,31 @@ public final class Wallpapers {
         return count > 0 && sum / count > 140;
     }
 
-    /**
-     * Saves the photo as a wallpaper of its own and hands it to the page's own "selected"
-     * action, so Firefox shows it at once, with its usual message.
-     */
-    private static void use(Context context, int slot, Object onSelect, Object selected) {
-        try {
-            File source = photo(context, slot);
-            String name = "fxmods_custom_v2_" + source.lastModified();
-            File folder = new File(new File(context.getFilesDir(), "wallpapers"), name);
-            folder.mkdirs();
-            for (String file : new String[] {"portrait.png", "landscape.png", "thumbnail.png"}) {
-                Files.copy(source.toPath(), new File(folder, file).toPath(),
-                        StandardCopyOption.REPLACE_EXISTING);
+    private static String nameOf(File source) {
+        return "fxmods_custom_v2_" + source.lastModified();
+    }
+
+    /** Copies the photo to where Firefox looks for wallpapers. Slow, so not on the main thread. */
+    private static boolean prepare(Context context, File source) throws java.io.IOException {
+        File folder = new File(new File(context.getFilesDir(), "wallpapers"), nameOf(source));
+        folder.mkdirs();
+        for (String file : new String[] {"portrait.png", "landscape.png", "thumbnail.png"}) {
+            File target = new File(folder, file);
+            if (target.length() != source.length()) {
+                Files.copy(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
-            boolean light = isLight(source);
+        }
+        return isLight(source);
+    }
+
+    /**
+     * Hands the prepared photo to the page's own "selected" action, so Firefox shows it at once,
+     * with its usual message.
+     */
+    private static void use(Context context, File source, boolean light, Object onSelect,
+            Object selected) {
+        try {
+            String name = nameOf(source);
             // Firefox tints the homepage buttons and text with these.
             Long text = light ? 0xFF15141AL : 0xFFFBFBFEL;
             Long cardLight = 0xE6FFFFFFL;
@@ -144,15 +160,35 @@ public final class Wallpapers {
         }
     }
 
+    /** Small pictures of the photos, so opening the page doesn't decode them again. */
+    private static final java.util.HashMap<String, Bitmap> THUMBNAILS = new java.util.HashMap<>();
+
+    private static Bitmap thumbnail(File file) {
+        String key = file.getPath() + file.lastModified();
+        Bitmap found = THUMBNAILS.get(key);
+        if (found == null) {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = 4;
+            found = BitmapFactory.decodeFile(file.getPath(), options);
+            THUMBNAILS.put(key, found);
+        }
+        return found;
+    }
+
     /**
      * Drawn with the measurements of Firefox's own wallpaper tiles: 80dp wide, 1.1 times as wide
-     * as tall, 8dp corners, a small shadow and a 4dp ring around the one in use.
+     * as tall, 8dp corners, a small shadow and a 4dp ring around the one in use. The tiles are
+     * kept; choosing one only fades the ring over, with the usual press ripple.
      */
     private static final class Section extends LinearLayout {
         private final float dp;
         private final boolean large;
-
         private final Object onSelect, selected;
+        /** Photo tiles and the wallpaper name each one stands for. */
+        private final java.util.LinkedHashMap<ImageView, String> tiles = new java.util.LinkedHashMap<>();
+        private String built = "";
+        private final SharedPreferences prefs;
+        private final SharedPreferences.OnSharedPreferenceChangeListener watcher;
 
         Section(Context context, Object onSelect, Object selected) {
             super(context);
@@ -160,6 +196,11 @@ public final class Wallpapers {
             this.selected = selected;
             dp = context.getResources().getDisplayMetrics().density;
             large = context.getResources().getConfiguration().screenWidthDp >= 600;
+            prefs = context.getSharedPreferences("fenix_preferences", Context.MODE_PRIVATE);
+            // Moves the ring when one of Firefox's own wallpapers is chosen.
+            watcher = (changed, key) -> {
+                if ("pref_key_current_wallpaper".equals(key)) mark(true);
+            };
             setOrientation(VERTICAL);
             setPadding(0, 0, 0, px(large ? 40 : 32));
             setClipChildren(false);
@@ -172,15 +213,37 @@ public final class Wallpapers {
         }
 
         @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            prefs.registerOnSharedPreferenceChangeListener(watcher);
+            mark(false);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            prefs.unregisterOnSharedPreferenceChangeListener(watcher);
+            super.onDetachedFromWindow();
+        }
+
+        @Override
         public void onWindowFocusChanged(boolean focused) {
             super.onWindowFocusChanged(focused);
             // Coming back from the photo picker.
             if (focused) render();
         }
 
+        /** Builds the tiles, only when the photos themselves have changed. */
         private void render() {
-            removeAllViews();
             Context context = getContext();
+            String photos = "1:" + photo(context, 1).lastModified()
+                    + " 2:" + photo(context, 2).lastModified();
+            if (photos.equals(built)) {
+                mark(false);
+                return;
+            }
+            built = photos;
+            removeAllViews();
+            tiles.clear();
             int accent = accent(context);
             TextView title = new TextView(context);
             title.setText("Custom");
@@ -204,21 +267,17 @@ public final class Wallpapers {
                     ? "system_neutral1_800" : "system_neutral1_100",
                     Reflect.night(context) ? 0xFF2B2930 : 0xFFECE6F0));
             back.setCornerRadius(8 * dp);
-            plus.setBackground(back);
+            plus.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33888888), back, null));
             plus.setOnClickListener(v -> context.startActivity(new Intent()
                     .setClassName(context, FirefoxMods.OptionActivity.class.getName())
                     .setAction("custom_wallpaper")));
             tile(row, plus);
 
-            String current = context.getSharedPreferences("fenix_preferences", Context.MODE_PRIVATE)
-                    .getString("pref_key_current_wallpaper", "");
             for (int slot = 1; slot <= 2; slot++) {
                 File file = photo(context, slot);
                 if (!file.exists()) continue;
-                BitmapFactory.Options options = new BitmapFactory.Options();
-                options.inSampleSize = 4;
                 ImageView image = new ImageView(context);
-                image.setImageBitmap(BitmapFactory.decodeFile(file.getPath(), options));
+                image.setImageBitmap(thumbnail(file));
                 image.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 image.setContentDescription("Your photo " + slot);
                 image.setClipToOutline(true);
@@ -228,20 +287,54 @@ public final class Wallpapers {
                         shape.setRoundRect(0, 0, view.getWidth(), view.getHeight(), 8 * dp);
                     }
                 });
-                if (current.equals("fxmods_custom_v2_" + file.lastModified())) {
-                    GradientDrawable mark = new GradientDrawable();
-                    mark.setCornerRadius(8 * dp);
-                    mark.setStroke(px(4), accent);
-                    image.setForeground(mark);
-                }
-                int chosen = slot;
-                image.setOnClickListener(v -> {
-                    use(context, chosen, onSelect, selected);
-                    render();
-                });
+                GradientDrawable ring = new GradientDrawable();
+                ring.setCornerRadius(8 * dp);
+                ring.setStroke(px(4), accent);
+                ring.setAlpha(0);
+                GradientDrawable shape = new GradientDrawable();
+                shape.setColor(Color.WHITE);
+                shape.setCornerRadius(8 * dp);
+                image.setForeground(new LayerDrawable(new Drawable[] {ring,
+                        new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), null, shape)}));
+                tiles.put(image, nameOf(file));
+                image.setOnClickListener(v -> choose(image, file));
                 tile(row, image);
             }
             addView(row);
+            mark(false);
+        }
+
+        /** The ring moves at once; the files are copied behind it. */
+        private void choose(ImageView image, File file) {
+            ring(tiles.get(image), true);
+            Context context = getContext();
+            new Thread(() -> {
+                try {
+                    boolean light = prepare(context, file);
+                    post(() -> use(context, file, light, onSelect, selected));
+                } catch (Exception e) {
+                    android.util.Log.w("FirefoxMods", "Could not set the wallpaper", e);
+                    post(() -> mark(true));
+                }
+            }).start();
+        }
+
+        private void mark(boolean smooth) {
+            ring(prefs.getString("pref_key_current_wallpaper", ""), smooth);
+        }
+
+        private void ring(String current, boolean smooth) {
+            for (java.util.Map.Entry<ImageView, String> tile : tiles.entrySet()) {
+                Drawable ring = ((LayerDrawable) tile.getKey().getForeground()).getDrawable(0);
+                int wanted = tile.getValue().equals(current) ? 255 : 0;
+                if (ring.getAlpha() == wanted) continue;
+                if (smooth) {
+                    ObjectAnimator.ofInt(ring, "alpha", ring.getAlpha(), wanted)
+                            .setDuration(250).start();
+                } else {
+                    ring.setAlpha(wanted);
+                }
+            }
         }
 
         private void tile(LinearLayout row, View view) {

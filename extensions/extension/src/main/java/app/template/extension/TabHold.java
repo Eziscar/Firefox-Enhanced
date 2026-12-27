@@ -99,14 +99,14 @@ public final class TabHold {
         TextView text = new TextView(context);
         text.setText(message);
         text.setTextSize(14);
-        text.setTextColor(Reflect.system(context,
-                night ? "system_neutral1_100" : "system_neutral1_900",
-                night ? 0xFFE6E1E5 : 0xFF1D1B20));
+        // The wallpaper's own tint (accent2), like Firefox's selected buttons, not a plain gray.
+        // FirefoxMods.themed also follows a palette picked in Settings.
+        text.setTextColor(FirefoxMods.themed(context, night ? 0x01060047 : 0x0106004F,
+                night ? 0xFFE8DEF8 : 0xFF1D192B));
         text.setPadding((int) (24 * dp), (int) (14 * dp), (int) (24 * dp), (int) (14 * dp));
         GradientDrawable back = new GradientDrawable();
-        back.setColor(Reflect.system(context,
-                night ? "system_neutral1_800" : "system_neutral1_50",
-                night ? 0xFF2B2930 : 0xFFF5EFF7));
+        back.setColor(FirefoxMods.themed(context, night ? 0x0106004E : 0x01060047,
+                night ? 0xFF4A4458 : 0xFFE8DEF8));
         back.setCornerRadius(28 * dp);
         text.setBackground(back);
         Toast toast = new Toast(context);
