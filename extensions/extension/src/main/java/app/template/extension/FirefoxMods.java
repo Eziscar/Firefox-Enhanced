@@ -70,6 +70,7 @@ public final class FirefoxMods {
     private static final String CORNER_STYLE = "corner_style";
     private static final String SCROLL = "scroll";
     private static final String SPACING = "spacing";
+    private static final String PROGRESS = "progress";
 
     private static final String[] SHAPES = {"Pill", "Rounded", "Soft square", "Off (normal Firefox bar)"};
     private static final int[] CORNERS_DP = {40, 20, 10, 0};
@@ -303,6 +304,21 @@ public final class FirefoxMods {
         return false;
     }
 
+    /** A line under the chosen opening screen saying what it does. */
+    private static void describe(Activity activity, View row, String key, boolean checked) {
+        View summary = find(activity, row, "summary");
+        if (!(summary instanceof TextView)) return;
+        String text = key.equals(FreshStart.KEY) ? "Close all tabs and start on a clean homepage"
+                : key.endsWith("_always") ? "Every time, open your homepage"
+                : key.endsWith("_never") ? "Pick up on the page you were viewing"
+                : "Your last tab, or the homepage after four hours away";
+        int wanted = checked ? View.VISIBLE : View.GONE;
+        if (summary.getVisibility() != wanted) summary.setVisibility(wanted);
+        if (checked && !text.contentEquals(((TextView) summary).getText())) {
+            ((TextView) summary).setText(text);
+        }
+    }
+
     private static void radio(Activity activity, View row) {
         View button = find(activity, row, "radio_button");
         View title = find(activity, row, "title");
@@ -323,6 +339,7 @@ public final class FirefoxMods {
         if (key.equals("pref_key_start_on_home_always") && !openingScreen(activity, row)) return;
         SharedPreferences prefs =
                 activity.getSharedPreferences("fenix_preferences", Activity.MODE_PRIVATE);
+        describe(activity, row, key, ((RadioButton) button).isChecked());
         if (!prefs.contains(key)) return;
         boolean wanted = prefs.getBoolean(key, false);
         if (((RadioButton) button).isChecked() != wanted) ((RadioButton) button).setChecked(wanted);
@@ -688,6 +705,7 @@ public final class FirefoxMods {
         }
         View bar = find(activity, root, "composable_toolbar");
         if (bar == null || !bar.isShown() || bar.getHeight() == 0) {
+            LoadingBar.active = false;
             page(activity, root, false, 0);
             wedges.update(0, 0, 0, 0, false, 0, 0);
             return;
@@ -725,6 +743,10 @@ public final class FirefoxMods {
             if (away > 0) fill = start[1];
             if (!curved) round = radius * away;
         }
+        LoadingBar.active = prefs.getInt(PROGRESS, 0) == 1 && curved && radius > 0;
+        LoadingBar.redraw = wedges::invalidateSelf;
+        wedges.accent = Reflect.system(activity,
+                Reflect.night(activity) ? "system_accent1_200" : "system_accent1_600", 0xFF7B61FF);
         wedges.update(place[0], edge, bar.getWidth(), round, top, surface(activity), fill);
     }
 
@@ -734,9 +756,11 @@ public final class FirefoxMods {
         private String last = "";
         private float x, y, w, r, fill;
         private boolean top;
+        int accent;
 
         void update(float x, float y, float w, float r, boolean top, int color, float fill) {
-            String next = x + "," + y + "," + w + "," + r + "," + top + "," + color + "," + fill;
+            String next = x + "," + y + "," + w + "," + r + "," + top + "," + color + "," + fill
+                    + "," + LoadingBar.value + "," + LoadingBar.active;
             if (next.equals(last)) return;
             last = next;
             this.x = x;
@@ -755,8 +779,11 @@ public final class FirefoxMods {
             if (fill > 0) canvas.drawRect(x, 0, x + w, fill, paint);
             // Firefox leaves a grey line on this edge; paint over it in the bar's color.
             float line = 2 * android.content.res.Resources.getSystem().getDisplayMetrics().density;
-            if (w > 0 && top) canvas.drawRect(x, y - line, x + w, y, paint);
-            if (r > 0) draw(canvas, paint, x, y, w, r, top);
+            // Overlap both sides of the edge, so no seam shows between bar and corners.
+            float over = r > 0 ? line / 2 : 0;
+            if (w > 0 && (top || r > 0)) canvas.drawRect(x, y - line, x + w, y + (top ? over : line), paint);
+            if (r > 0) draw(canvas, paint, x, top ? y + over : y - over, w, r, top);
+            LoadingBar.draw(canvas, x, y, w, r, top, accent);
         }
 
         static void draw(Canvas canvas, Paint paint, float x, float y, float w, float r, boolean top) {
@@ -870,6 +897,8 @@ public final class FirefoxMods {
             String option = getIntent().getAction();
             if (option == null) {
                 finish();
+            } else if (option.equals("custom_wallpaper")) {
+                if (state == null) pick();
             } else if (option.equals("wallpaper")) {
                 // After a rotation, the picker is still open and will return here.
                 if (state == null || !state.getBoolean("picking")) sheet();
@@ -1046,6 +1075,9 @@ public final class FirefoxMods {
                 title = "Address bar design";
                 names = new String[] {"Default", "Rounded corners"};
                 fallback = 1;
+            } else if (key.equals(PROGRESS)) {
+                title = "Loading bar";
+                names = new String[] {"Default", "Along the rounded corners"};
             } else if (key.equals(SCROLL)) {
                 title = "When scrolling";
                 names = new String[] {"Keep the address bar", "Hide it completely",
@@ -1143,8 +1175,9 @@ public final class FirefoxMods {
                 return;
             }
             final Uri uri = data.getData();
+            final boolean add = "custom_wallpaper".equals(getIntent().getAction());
             new Thread(() -> {
-                final String message = save(uri);
+                final String message = add ? Wallpapers.add(this, uri) : save(uri);
                 runOnUiThread(() -> {
                     Toast.makeText(this, message, Toast.LENGTH_LONG).show();
                     finish();
