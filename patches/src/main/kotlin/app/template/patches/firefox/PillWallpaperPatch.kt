@@ -3,6 +3,8 @@ package app.template.patches.firefox
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.instructionsOrNull
+import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.ApkFileType
 import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
@@ -10,6 +12,10 @@ import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.listDecodableFiles
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.resourceFile
+import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 
@@ -227,6 +233,30 @@ val pillAndWallpaperPatch = patch(
             0,
             "invoke-static/range { p0 .. p0 }, $MODS->install(Landroid/app/Activity;)V",
         )
+
+        // The default homepage background has its own colors (pink in light mode), so it did
+        // not match the status bar. Give it the browser's surface color.
+        val gradient = mutableClassDefBy("Lorg/mozilla/fenix/home/ui/WallpaperBackgroundKt;").methods
+            .firstOrNull { it.name == "GradientWallpaper" }
+            ?: throw PatchException("Homepage background not found.")
+        val drawing = gradient.instructionsOrNull!!.toList()
+        val colors = drawing.indices.filter {
+            val call = (drawing[it] as? ReferenceInstruction)?.reference as? MethodReference
+            call != null && call.returnType == "J" && call.parameterTypes.size == 2 &&
+                call.parameterTypes[0].toString() == "I" &&
+                drawing[it + 1].opcode == Opcode.MOVE_RESULT_WIDE
+        }
+        if (colors.size != 2) throw PatchException("Homepage background colors not found.")
+        colors.reversed().forEach {
+            val register = (drawing[it + 1] as OneRegisterInstruction).registerA
+            gradient.addInstructions(
+                it + 2,
+                """
+                    invoke-static/range { v$register .. v${register + 1} }, Lapp/template/extension/Backdrop;->gradient(J)J
+                    move-result-wide v$register
+                """,
+            )
+        }
 
         // Register the screen that shows the option dialogs.
         document("AndroidManifest.xml").use { manifest ->

@@ -1,6 +1,9 @@
 package app.template.patches.firefox
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
+import app.morphe.patcher.extensions.InstructionExtensions.instructionsOrNull
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.ApkFileType
 import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
@@ -9,8 +12,15 @@ import app.morphe.patcher.patch.classDefByStrings
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
+import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction3rc
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 private const val MODS = "Lapp/template/extension/FirefoxMods;"
+private const val SHORTCUTS = "Lapp/template/extension/Shortcuts;"
+private const val TOP_SITES = "Lorg/mozilla/fenix/home/topsites/TopSitesKt;"
 
 private val FIREFOX_ICONS = Compatibility(
     name = "Firefox",
@@ -26,10 +36,13 @@ private val FIREFOX_ICONS = Compatibility(
 @Suppress("unused")
 val shortcutIconsPatch = patch(
     name = "Load shortcut icons",
-    description = "Loads the site's own icon for shortcuts that have none yet.",
+    description = "Sharp shortcut icons that show at once from a saved copy, with no gray " +
+        "circle behind plain logos.",
     default = true,
 ) {
     compatibleWith(FIREFOX_ICONS)
+
+    dependsOn(composeViewsPatch)
 
     extendWith("extensions/extension.mpe")
 
@@ -64,6 +77,47 @@ val shortcutIconsPatch = patch(
                 invoke-static { p1, v0 }, $MODS->icons(Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;
                 move-result-object p1
                 check-cast p1, $request
+            """,
+        )
+
+        val topSites = mutableClassDefBy(TOP_SITES).methods
+        fun topSite(name: String) = topSites.firstOrNull { it.name.startsWith(name) }
+            ?: throw PatchException("$name not found.")
+
+        // Our own view draws the icon, from the saved copy when there is one.
+        val favicon = topSite("TopSiteFavicon-")
+        val code = favicon.instructionsOrNull!!.toList()
+        val index = code.indexOfFirst {
+            val call = (it as? ReferenceInstruction)?.reference as? MethodReference
+            val types = call?.parameterTypes?.map { type -> type.toString() }
+            types != null && types.size == 9 && types[0] == "Ljava/lang/String;" &&
+                types[2] == "F" && types[3] == "Z" && types[4] == "Ljava/lang/String;"
+        }
+        val draw = code.getOrNull(index) as? Instruction3rc
+            ?: throw PatchException("Shortcut icon drawing not found.")
+        // Arguments: address, modifier, size, private, image, shape, composer, flags, defaults.
+        val address = draw.startRegister
+        if (address + 6 > 15) throw PatchException("Shortcut icon registers changed.")
+        favicon.replaceInstruction(
+            index,
+            "invoke-static { v$address, v${address + 2}, v${address + 6} }, " +
+                "$SHORTCUTS->icon(Ljava/lang/String;FLjava/lang/Object;)V",
+        )
+
+        // No circle and no shadow behind the icon; the icon gets the whole circle's space.
+        val card = topSite("TopSiteFaviconCard-")
+        val shadow = card.instructionsOrNull!!.toList().indexOfFirst {
+            (it as? NarrowLiteralInstruction)?.narrowLiteral == 6f.toRawBits()
+        }
+        if (shadow < 0) throw PatchException("Shortcut card shadow not found.")
+        val register = (card.getInstruction(shadow) as OneRegisterInstruction).registerA
+        card.replaceInstruction(shadow, "const/high16 v$register, 0x0")
+        // p0: circle size, p1: icon size, p3/p4: circle color (0 is transparent).
+        card.addInstructions(
+            0,
+            """
+                move/16 p1, p0
+                const-wide/16 p3, 0x0
             """,
         )
     }
