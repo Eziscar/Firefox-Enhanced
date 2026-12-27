@@ -105,6 +105,17 @@ val settingsPagesPatch = patch(
             group("/preferences_tab_strip").setAttribute("android:key", "fxmods_cat_tabstrip")
             group("/preferences_gestures").setAttribute("android:key", "fxmods_cat_gestures")
 
+            // A switch of the same kind as the page's own, for the "New tab opened" message.
+            val switchTag = (0 until all.length).map { (all.item(it) as Element).tagName }
+                .firstOrNull { it.contains("SwitchPreference") }
+                ?: throw PatchException("No settings switch to copy.")
+            val message = xml.createElement(switchTag)
+            message.setAttribute("android:key", "fxmods_tab_message")
+            message.setAttribute("android:title", "New tab message")
+            message.setAttribute("android:defaultValue", "true")
+            message.setAppAttribute("iconSpaceReserved", "false")
+            group("/preferences_gestures").appendChild(message)
+
             val after = group("/preferences_theme").nextSibling
             listOf(
                 Triple("fxmods_page_address", "Address bar", "Location and design"),
