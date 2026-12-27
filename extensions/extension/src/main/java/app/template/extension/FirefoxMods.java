@@ -76,8 +76,9 @@ public final class FirefoxMods {
     /** Loading line thickness, in tenths of a dp. */
     private static final String PROGRESS_WIDTH = "progress_width";
 
-    private static final String[] SHAPES = {"Pill", "Rounded", "Soft square", "Off (normal Firefox bar)"};
-    private static final int[] CORNERS_DP = {40, 20, 10, 0};
+    private static final String[] SHAPES = {"Pill", "Rounded", "Soft square", "Off (normal Firefox bar)",
+            "Search widget (pill and circle)"};
+    private static final int[] CORNERS_DP = {40, 20, 10, 0, 40};
     private static final String[] STYLES = {"Solid", "Tinted (wallpaper color)"};
 
     /** The settings each bar was last drawn with. */
@@ -650,6 +651,8 @@ public final class FirefoxMods {
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         corners(activity, root, prefs);
 
+        ShareRow.update(activity, root);
+
         View bar = find(activity, root, "navigation_bar");
         if (bar == null || !(bar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
         if (hideForKeyboard(activity, root, bar)) return;
@@ -702,7 +705,7 @@ public final class FirefoxMods {
         under(activity, root, floating, (int) (gap * activity.getResources()
                 .getDisplayMetrics().density));
 
-        String wanted = shape + "," + width + "," + extra + "," + gap + "," + look + "," + parent;
+        String wanted = shape + "," + width + "," + extra + "," + gap + "," + look + "," + parent + "," + night(activity);
         if (wanted.equals(APPLIED.get(bar))) return;
         APPLIED.put(bar, wanted);
 
@@ -716,7 +719,9 @@ public final class FirefoxMods {
         });
         bar.setClipToOutline(floating);
         bar.setElevation(floating ? 6 * density : 0);
-        bar.setForeground(floating ? overlay(activity, look, radius) : null);
+        boolean widget = shape == 4 && find(activity, bar, "composable_toolbar") == null;
+        bar.setForeground(widget ? SearchWidget.foreground(bar)
+                : floating ? overlay(activity, look, radius) : null);
 
         ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) bar.getLayoutParams();
         margins.leftMargin = margins.rightMargin = floating ? parent * (100 - width) / 200 : 0;
@@ -867,8 +872,14 @@ public final class FirefoxMods {
             if (away > 0) fill = start[1];
             if (!curved) round = radius * away;
         }
-        LoadingBar.active = prefs.getInt(PROGRESS, 0) == 1;
-        LoadingBar.thickness = prefs.getInt(PROGRESS_WIDTH, 20) / 10f;
+        LoadingBar.active = true;
+        LoadingBar.style = prefs.getInt(PROGRESS, 0);
+        LoadingBar.thickness = prefs.getInt(PROGRESS_WIDTH, LoadingBar.style == 0 ? 30 : 20) / 10f;
+        if (LoadingBar.style == 2 && LoadingBar.value > 0) {
+            RectF box = SearchWidget.addressBox(bar, LoadingBar.load);
+            box.offset(place[0], place[1]);
+            LoadingBar.box.set(box);
+        }
         LoadingBar.redraw = wedges::invalidateSelf;
         wedges.accent = Reflect.system(activity,
                 Reflect.night(activity) ? "system_accent1_200" : "system_accent1_600", 0xFF7B61FF);
@@ -885,7 +896,7 @@ public final class FirefoxMods {
 
         void update(float x, float y, float w, float r, boolean top, int color, float fill) {
             String next = x + "," + y + "," + w + "," + r + "," + top + "," + color + "," + fill
-                    + "," + LoadingBar.value + "," + LoadingBar.active + "," + LoadingBar.thickness;
+                    + "," + LoadingBar.value + "," + LoadingBar.style + "," + LoadingBar.box + "," + LoadingBar.active + "," + LoadingBar.thickness;
             if (next.equals(last)) return;
             last = next;
             this.x = x;
@@ -907,8 +918,10 @@ public final class FirefoxMods {
             // Overlap both sides of the edge, so no seam shows between bar and corners.
             float over = r > 0 ? line / 2 : 0;
             if (w > 0 && (top || r > 0)) canvas.drawRect(x, y - line, x + w, y + (top ? over : line), paint);
+            // The straight line goes first, so the corners cut its ends.
+            if (LoadingBar.style == 0) LoadingBar.draw(canvas, x, y, w, r, top, accent);
             if (r > 0) draw(canvas, paint, x, top ? y + over : y - over, w, r, top);
-            LoadingBar.draw(canvas, x, y, w, r, top, accent);
+            if (LoadingBar.style != 0) LoadingBar.draw(canvas, x, y, w, r, top, accent);
         }
 
         static void draw(Canvas canvas, Paint paint, float x, float y, float w, float r, boolean top) {
@@ -963,16 +976,22 @@ public final class FirefoxMods {
             int design = prefs.getInt(CORNER_STYLE, 1);
             paint.setColor(base);
             canvas.drawRect(0, 0, w, top, paint);
-            if (prefs.getInt(CORNER_STYLE, 1) == 1) Wedges.draw(canvas, paint, 0, top, w, r, true);
-            if (prefs.getInt(PROGRESS, 0) == 1) {
-                int line = Reflect.system(getContext(), Reflect.night(getContext())
-                        ? "system_accent1_200" : "system_accent1_600", 0xFF7B61FF);
-                LoadingBar.line(canvas, 0, top, w, design == 1 ? r : 0, true, line,
-                        prefs.getInt(PROGRESS_WIDTH, 20) / 10f, 60);
+            int line = Reflect.system(getContext(), Reflect.night(getContext())
+                    ? "system_accent1_200" : "system_accent1_600", 0xFF7B61FF);
+            int progress = prefs.getInt(PROGRESS, 0);
+            float thick = prefs.getInt(PROGRESS_WIDTH, progress == 0 ? 30 : 20) / 10f;
+            if (progress == 0) LoadingBar.line(canvas, 0, top, w, 0, false, line, -thick, thick, 60);
+            if (design == 1) {
+                paint.setColor(base);
+                Wedges.draw(canvas, paint, 0, top, w, r, true);
+            }
+            if (progress == 1) {
+                LoadingBar.line(canvas, 0, top, w, design == 1 ? r : 0, true, line, 0, thick, 60);
             }
             paint.setColor((accent & 0x00FFFFFF) | 0x40000000);
-            canvas.drawRoundRect(new RectF(24 * dp, 7 * dp, w - 24 * dp, top - 5 * dp),
-                    14 * dp, 14 * dp, paint);
+            RectF box = new RectF(24 * dp, 7 * dp, w - 24 * dp, top - 5 * dp);
+            canvas.drawRoundRect(box, 14 * dp, 14 * dp, paint);
+            if (progress == 2) LoadingBar.around(canvas, box, line, thick, 60);
 
             // Navigation bar.
             int shape = prefs.getInt(SHAPE, 0);
@@ -989,7 +1008,9 @@ public final class FirefoxMods {
                 paint.setColor(look == 1 ? 0x228AB4F8 : 0x24FFFFFF);
                 canvas.drawRoundRect(bar, round, round, paint);
             }
-            paint.setColor(0xFFFFFFFF);
+            if (shape == 4) SearchWidget.frame(canvas, getContext(), bar,
+                    bar.left + bar.width() * 0.9f);
+            paint.setColor(night(getContext()) ? 0xFFFFFFFF : 0xFF1D1B20);
             paint.setTextSize(18 * dp);
             paint.setTextAlign(Paint.Align.CENTER);
             String[] icons = {"\u2039", "\u203A", "+", "\u25A2", "\u22EE"};
@@ -1208,7 +1229,8 @@ public final class FirefoxMods {
                 fallback = 1;
             } else if (key.equals(PROGRESS)) {
                 title = "Loading bar";
-                names = new String[] {"Firefox default", "Thin line, follows the corners"};
+                names = new String[] {"Default, under the corners",
+                        "Thin line, follows the corners", "Around the address bar"};
             } else if (key.equals(SCROLL)) {
                 title = "When scrolling";
                 names = new String[] {"Keep the address bar", "Hide it completely",
@@ -1266,11 +1288,11 @@ public final class FirefoxMods {
                 group.check(prefs.getInt(key, fallback) + 1);
                 LinearLayout thick = key.equals(PROGRESS) ? thickness(context, prefs, preview) : null;
                 if (thick != null) {
-                    thick.setVisibility(prefs.getInt(key, fallback) == 1 ? View.VISIBLE : View.GONE);
+                    thick.setVisibility(prefs.getInt(key, fallback) >= 0 ? View.VISIBLE : View.GONE);
                 }
                 group.setOnCheckedChangeListener((g, id) -> {
                     prefs.edit().putInt(key, id - 1).apply();
-                    if (thick != null) thick.setVisibility(id - 1 == 1 ? View.VISIBLE : View.GONE);
+                    if (thick != null) thick.setVisibility(id > 0 ? View.VISIBLE : View.GONE);
                     preview.invalidate();
                 });
                 layout.addView(group);

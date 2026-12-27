@@ -17,9 +17,8 @@ import java.util.HashMap;
 import java.util.HashSet;
 
 /**
- * Draws shortcut icons. A copy of each icon is saved, and shown at once on the next start.
- * The logo is drawn alone, with any plain tile behind it taken away. Only artwork that has no
- * plain background to remove (gradients, photos) is cut to a circle.
+ * Draws shortcut icons inside Firefox's own circle. A copy of each icon is saved and shown at
+ * once on the next start. A plain black or white logo changes color with light and dark mode.
  */
 public final class Shortcuts {
     private Shortcuts() {}
@@ -79,8 +78,6 @@ public final class Shortcuts {
 
     private static final class Icon {
         Bitmap bitmap;
-        /** Artwork that fills its square and has no plain background to take away. */
-        boolean filled;
         /** A plain one-color logo that is very light or very dark. */
         boolean pale, deep;
     }
@@ -116,36 +113,26 @@ public final class Shortcuts {
         }
 
         @Override
+        protected void onConfigurationChanged(android.content.res.Configuration config) {
+            super.onConfigurationChanged(config);
+            invalidate();
+        }
+
+        @Override
         protected void onDraw(Canvas canvas) {
             if (icon == null) return;
-            float side = Math.min(getWidth(), getHeight());
-            float x = getWidth() / 2f, y = getHeight() / 2f;
             Bitmap bitmap = icon.bitmap;
-            // A circle for full artwork; more room around a bare logo.
-            float wanted = side * (icon.filled ? 0.75f : 0.64f);
-            float scale = icon.filled
-                    ? wanted / Math.min(bitmap.getWidth(), bitmap.getHeight())
-                    : wanted / Math.max(bitmap.getWidth(), bitmap.getHeight());
+            float scale = Math.min(getWidth(), getHeight())
+                    / (float) Math.max(bitmap.getWidth(), bitmap.getHeight());
             Matrix place = new Matrix();
             place.setScale(scale, scale);
-            place.postTranslate(x - bitmap.getWidth() * scale / 2,
-                    y - bitmap.getHeight() * scale / 2);
-            if (icon.filled) {
-                BitmapShader shader =
-                        new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-                shader.setLocalMatrix(place);
-                paint.setColorFilter(null);
-                paint.setShader(shader);
-                canvas.drawCircle(x, y, wanted / 2, paint);
-            } else {
-                boolean night = Reflect.night(getContext());
-                // White on a light page, or black on a dark one, would be invisible.
-                boolean tint = night ? icon.deep : icon.pale;
-                paint.setShader(null);
-                paint.setColorFilter(tint ? new PorterDuffColorFilter(
-                        night ? 0xFFE6E1E5 : 0xFF1D1B20, PorterDuff.Mode.SRC_IN) : null);
-                canvas.drawBitmap(bitmap, place, paint);
-            }
+            place.postTranslate((getWidth() - bitmap.getWidth() * scale) / 2,
+                    (getHeight() - bitmap.getHeight() * scale) / 2);
+            boolean night = Reflect.night(getContext());
+            boolean tint = night ? icon.deep : icon.pale;
+            paint.setColorFilter(tint ? new PorterDuffColorFilter(
+                    night ? 0xFFE6E1E5 : 0xFF1D1B20, PorterDuff.Mode.SRC_IN) : null);
+            canvas.drawBitmap(bitmap, place, paint);
         }
     }
 
@@ -299,170 +286,27 @@ public final class Shortcuts {
                 Math.max(1, copy.getHeight() * LARGEST / longest), true);
     }
 
+    /** Notes whether this is a bare one-color logo that one of the themes would hide. */
     private static Icon prepare(Bitmap source) {
         int w = source.getWidth(), h = source.getHeight();
         int[] pixels = new int[w * h];
         source.getPixels(pixels, 0, w, 0, 0, w, h);
-        int[] box = bounds(pixels, w, h);
-        // A plain tile behind a logo, of any color, is taken away.
-        int tile = box == null ? 0 : tile(pixels, w, box);
-        boolean bare = false;
-        if (tile != 0) {
-            int[] cleared = pixels.clone();
-            clear(cleared, w, h, tile);
-            int[] logo = bounds(cleared, w, h);
-            // Keep the tile if almost nothing would be left.
-            if (logo != null && count(cleared) > w * h / 50) {
-                pixels = cleared;
-                box = logo;
-                bare = true;
-            }
-        }
-        Icon icon = new Icon();
-        if (box == null) {
-            icon.bitmap = source;
-            return icon;
-        }
-        // A white logo from a colored tile takes the tile's color, so it keeps its identity.
-        boolean recolored = bare && spread(tile) > 60 && whitish(pixels);
-        if (recolored) {
-            for (int i = 0; i < pixels.length; i++) {
-                pixels[i] = (pixels[i] & 0xFF000000) | (tile & 0x00FFFFFF);
-            }
-        }
-        int bw = box[2] - box[0] + 1, bh = box[3] - box[1] + 1;
-        float shape = bw / (float) bh;
-        // Squares and circles fill most of their box and are as wide as tall.
-        icon.filled = !bare && shape > 0.9f && shape < 1.11f && covered(pixels, w, box) >= 0.72f;
-        int[] cut = new int[bw * bh];
-        for (int y = 0; y < bh; y++) {
-            System.arraycopy(pixels, (box[1] + y) * w + box[0], cut, y * bw, bw);
-        }
-        icon.bitmap = Bitmap.createBitmap(cut, bw, bh, Bitmap.Config.ARGB_8888);
-        if (icon.filled) return icon;
         long light = 0, color = 0;
         int seen = 0;
-        for (int p : cut) {
+        for (int p : pixels) {
             if (Color.alpha(p) < 128) continue;
             int r = Color.red(p), g = Color.green(p), b = Color.blue(p);
             light += (r * 299 + g * 587 + b * 114) / 1000;
             color += Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b));
             seen++;
         }
-        // Only one-color logos are tinted; colorful ones keep their colors.
-        if (seen > 0 && color / seen < 30) {
+        Icon icon = new Icon();
+        icon.bitmap = source;
+        // A tile or photo covers most of its square and stays as it is.
+        if (seen > 0 && seen < w * h * 0.7f && color / seen < 30) {
             icon.pale = light / seen > 200;
             icon.deep = light / seen < 60;
         }
-        // A very dark brand color would vanish on a dark page.
-        if (recolored && seen > 0 && light / seen < 60) icon.deep = true;
         return icon;
-    }
-
-    /** Left, top, right and bottom of what can be seen, or null. */
-    private static int[] bounds(int[] pixels, int w, int h) {
-        int left = w, top = h, right = -1, bottom = -1;
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                if (Color.alpha(pixels[y * w + x]) <= 32) continue;
-                left = Math.min(left, x);
-                right = Math.max(right, x);
-                top = Math.min(top, y);
-                bottom = Math.max(bottom, y);
-            }
-        }
-        return right < 0 ? null : new int[] {left, top, right, bottom};
-    }
-
-    private static int count(int[] pixels) {
-        int seen = 0;
-        for (int p : pixels) if (Color.alpha(p) > 32) seen++;
-        return seen;
-    }
-
-    private static float covered(int[] pixels, int w, int[] box) {
-        int seen = 0;
-        for (int y = box[1]; y <= box[3]; y++) {
-            for (int x = box[0]; x <= box[2]; x++) {
-                if (Color.alpha(pixels[y * w + x]) > 200) seen++;
-            }
-        }
-        return seen / (float) ((box[2] - box[0] + 1) * (box[3] - box[1] + 1));
-    }
-
-    /** How far apart two colors are, by their most different channel. */
-    private static int distance(int a, int b) {
-        return Math.max(Math.abs(Color.red(a) - Color.red(b)),
-                Math.max(Math.abs(Color.green(a) - Color.green(b)),
-                        Math.abs(Color.blue(a) - Color.blue(b))));
-    }
-
-    /** How colorful a color is: 0 for white, gray and black. */
-    private static int spread(int p) {
-        int r = Color.red(p), g = Color.green(p), b = Color.blue(p);
-        return Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b));
-    }
-
-    /** True if nearly all that can be seen is white. */
-    private static boolean whitish(int[] pixels) {
-        int seen = 0, white = 0;
-        for (int p : pixels) {
-            if (Color.alpha(p) < 128) continue;
-            seen++;
-            if (distance(p, Color.WHITE) < 60) white++;
-        }
-        return seen > 0 && white > seen * 0.85f;
-    }
-
-    /**
-     * The color of the plain tile (square, rounded or circle) behind a logo, or 0: most of the
-     * box is solid, and the middle of all four sides has the same color.
-     */
-    private static int tile(int[] pixels, int w, int[] box) {
-        if (covered(pixels, w, box) < 0.70f) return 0;
-        int x = (box[0] + box[2]) / 2, y = (box[1] + box[3]) / 2;
-        int in = Math.max(1, Math.min(box[2] - box[0], box[3] - box[1]) / 20);
-        int[] sides = {pixels[(box[1] + in) * w + x], pixels[(box[3] - in) * w + x],
-                pixels[y * w + box[0] + in], pixels[y * w + box[2] - in]};
-        for (int side : sides) {
-            if (Color.alpha(side) <= 200 || distance(side, sides[0]) > 24) return 0;
-        }
-        return sides[0];
-    }
-
-    /** Clears the tile and empty pixels connected to the border; the same color inside stays. */
-    private static void clear(int[] pixels, int w, int h, int tile) {
-        int[] queue = new int[w * h];
-        boolean[] seen = new boolean[w * h];
-        boolean[] gone = new boolean[w * h];
-        int end = 0;
-        for (int i = 0; i < w * h; i++) {
-            if (i % w == 0 || i % w == w - 1 || i < w || i >= w * (h - 1)) {
-                seen[i] = true;
-                queue[end++] = i;
-            }
-        }
-        for (int at = 0; at < end; at++) {
-            int i = queue[at], p = pixels[i];
-            if (Color.alpha(p) > 32 && distance(p, tile) > 40) continue;
-            pixels[i] = 0;
-            gone[i] = true;
-            int[] near = {i % w == 0 ? -1 : i - 1, i % w == w - 1 ? -1 : i + 1, i - w, i + w};
-            for (int n : near) {
-                if (n < 0 || n >= w * h || seen[n]) continue;
-                seen[n] = true;
-                queue[end++] = n;
-            }
-        }
-        // Fade the pixels that blend into the tile, or they would leave a rim of its color.
-        for (int i = 0; i < w * h; i++) {
-            if (gone[i]) continue;
-            boolean edge = (i % w > 0 && gone[i - 1]) || (i % w < w - 1 && gone[i + 1])
-                    || (i >= w && gone[i - w]) || (i < w * (h - 1) && gone[i + w]);
-            int away = distance(pixels[i], tile);
-            if (!edge || away >= 128) continue;
-            int alpha = Color.alpha(pixels[i]) * away / 128;
-            pixels[i] = (pixels[i] & 0x00FFFFFF) | (alpha << 24);
-        }
     }
 }
