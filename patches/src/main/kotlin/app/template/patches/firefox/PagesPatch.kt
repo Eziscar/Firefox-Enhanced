@@ -31,21 +31,6 @@ private val PAGES_NIGHTLY = Compatibility(
     targets = listOf(AppTarget(version = null, isExperimental = true)),
 )
 
-/** Passes the view a screen is about to return through our method. */
-internal fun wrapView(method: app.morphe.patcher.util.proxy.mutableTypes.MutableMethod, call: String) {
-    val code = method.instructionsOrNull?.toList() ?: throw PatchException("Screen has no code.")
-    code.indices.filter { code[it].opcode == Opcode.RETURN_OBJECT }.reversed().forEach {
-        val register = (code[it] as OneRegisterInstruction).registerA
-        method.addInstructions(
-            it,
-            """
-                invoke-static/range { v$register .. v$register }, $call
-                move-result-object v$register
-            """,
-        )
-    }
-}
-
 @Suppress("unused")
 val settingsPagesPatch = patch(
     name = "Address bar and Navigation settings pages",
@@ -139,10 +124,12 @@ val settingsPagesPatch = patch(
 val menuAndWallpaperPatch = patch(
     name = "Homepage menu, custom wallpapers and loading bar",
     description = "Homepage menu follows your menu choices, a Custom wallpaper section, and an " +
-        "optional loading bar along the address bar corners.",
+        "optional thin loading bar along the address bar.",
     default = true,
 ) {
     compatibleWith(PAGES_NIGHTLY)
+
+    dependsOn(composeViewsPatch)
 
     extendWith("extensions/extension.mpe")
 
@@ -163,10 +150,32 @@ val menuAndWallpaperPatch = patch(
         }
         sections.addInstructions(0, "invoke-static/range { p1 .. p1 }, $menu->remember(Ljava/util/Map;)V")
 
-        val wallpapers = mutableClassDefBy("$FENIX/settings/wallpaper/WallpaperSettingsFragment;")
-            .methods.firstOrNull { it.name == "onCreateView" }
-            ?: throw PatchException("Wallpaper screen not found.")
-        wrapView(wallpapers, "$EXT/Wallpapers;->wrap(Landroid/view/View;)Landroid/view/View;")
+        // The "Custom" section goes into the wallpaper page's own scrolling column, right
+        // after the space at its top.
+        val settings = "$FENIX/settings/wallpaper/WallpaperSettingsKt;"
+        var found = false
+        mutableClassDefBy(settings).methods.forEach methods@{ method ->
+            val body = method.instructionsOrNull?.toList() ?: return@methods
+            fun target(index: Int) =
+                (body[index] as? ReferenceInstruction)?.reference as? MethodReference
+            val list = body.indices.firstOrNull { target(it)?.name == "WallpaperThumbnails" }
+                ?: return@methods
+            if (method.name == "WallpaperThumbnails") return@methods
+            val composer = target(list)!!.parameterTypes[4].toString()
+            val space = (0 until list).firstOrNull {
+                val call = target(it)
+                body[it].opcode == Opcode.INVOKE_STATIC && call != null && call.returnType == "V" &&
+                    call.parameterTypes.size == 2 && call.parameterTypes[0].toString() == composer
+            } ?: throw PatchException("Wallpaper page layout not found.")
+            val register = (body[space] as Instruction35c).registerC
+            method.addInstructions(
+                space + 1,
+                "invoke-static/range { v$register .. v$register }, " +
+                    "$EXT/Wallpapers;->section(Ljava/lang/Object;)V",
+            )
+            found = true
+        }
+        if (!found) throw PatchException("Wallpaper page not found.")
 
         // Firefox's loading line is told its progress here; it gets 0 when ours is drawn.
         var progress = ""

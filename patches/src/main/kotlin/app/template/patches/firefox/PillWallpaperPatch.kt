@@ -260,7 +260,7 @@ val pillAndWallpaperPatch = patch(
             address.addRow(xml, "corners", "Address bar corner size", "Roundness of the address bar")
             address.addRow(xml, "corner_style", "Address bar design", "Default or rounded corners")
             address.addRow(xml, "scroll", "When scrolling", "Keep, hide, or keep a curved status bar")
-            address.addRow(xml, "progress", "Loading bar", "Default, or along the rounded corners")
+            address.addRow(xml, "progress", "Loading bar", "Firefox default, or a thin line with adjustable thickness")
             xml.documentElement.appendChild(address)
             val pages = xml.createElement("androidx.preference.PreferenceCategory").apply {
                 setAttribute("android:title", "Settings pages")

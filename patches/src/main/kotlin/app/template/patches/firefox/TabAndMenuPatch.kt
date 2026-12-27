@@ -10,11 +10,14 @@ import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
+import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
-import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction35c
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction3rc
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 
@@ -40,11 +43,9 @@ val holdTabsPatch = patch(
     extendWith("extensions/extension.mpe")
 
     execute {
-        mutableClassDefBy("Lorg/mozilla/fenix/HomeActivity;").methods.first { it.name == "onCreate" }
-            .addInstructions(0, "invoke-static/range { p0 .. p0 }, $HOLD->activity(Landroid/app/Activity;)V")
-
         // The type that pairs a long press with its popup menu. Its name changes every build.
         var pair = ""
+        var heldEvent = ""
 
         listOf(
             "Lorg/mozilla/fenix/components/toolbar/BrowserToolbarMiddleware;" to "buildAction\$app",
@@ -71,6 +72,7 @@ val holdTabsPatch = patch(
             val call = code[index] as Instruction35c
             val target = call.reference as MethodReference
             pair = target.definingClass
+            heldEvent = target.parameterTypes[0].toString()
             val event = call.registerD
             val menu = call.registerE
             // Arguments are: button, tab count, description, private browsing, ...
@@ -88,14 +90,17 @@ val holdTabsPatch = patch(
             )
         }
 
-        // Where a long press is handled, don't open the empty popup.
+        // Wherever a held button's event is read, say so, and don't open the empty popup.
+        // The tabs button has its own drawing code, apart from the other buttons.
+        fun heldRead(instruction: Instruction): Boolean {
+            if (instruction.opcode != Opcode.IGET_OBJECT) return false
+            val field = (instruction as ReferenceInstruction).reference as FieldReference
+            return field.definingClass == pair && field.type == heldEvent
+        }
         val handlers = mutableListOf<String>()
         classDefForEach { classDef ->
             if (classDef.type != pair && classDef.methods.any { method ->
-                    method.name == "invoke" && method.instructionsOrNull?.any {
-                        it.opcode == Opcode.CHECK_CAST &&
-                            ((it as ReferenceInstruction).reference as TypeReference).type == pair
-                    } == true
+                    method.name == "invoke" && method.instructionsOrNull?.any(::heldRead) == true
                 }
             ) {
                 handlers.add(classDef.type)
@@ -105,23 +110,27 @@ val holdTabsPatch = patch(
         handlers.forEach { type ->
             mutableClassDefBy(type).methods.filter { it.name == "invoke" }.forEach methods@{ method ->
                 val code = method.instructionsOrNull?.toList() ?: return@methods
-                val cast = code.indexOfFirst {
-                    it.opcode == Opcode.CHECK_CAST &&
-                        ((it as ReferenceInstruction).reference as TypeReference).type == pair
+                // From the end, so earlier positions stay correct.
+                code.indices.filter { heldRead(code[it]) }.reversed().forEach reads@{ read ->
+                    val index = (read until code.size).firstOrNull {
+                        ((code[it] as? ReferenceInstruction)?.reference as? MethodReference)?.name ==
+                            "setValue"
+                    } ?: return@reads
+                    val call = code[index] as? Instruction35c ?: return@reads
+                    val interaction = (code[read] as TwoRegisterInstruction).registerB
+                    method.removeInstruction(index)
+                    method.addInstructions(
+                        index,
+                        "invoke-static { v${call.registerC}, v${call.registerD} }, " +
+                            "$HOLD->open(Ljava/lang/Object;Ljava/lang/Object;)V",
+                    )
+                    method.addInstructions(
+                        read,
+                        "invoke-static/range { v$interaction .. v$interaction }, " +
+                            "$HOLD->held(Ljava/lang/Object;)V",
+                    )
+                    hooks++
                 }
-                if (cast < 0) return@methods
-                val index = (cast until code.size).firstOrNull {
-                    ((code[it] as? ReferenceInstruction)?.reference as? MethodReference)?.name == "setValue"
-                } ?: return@methods
-                val call = code[index] as? Instruction35c ?: return@methods
-                val interaction = (code[cast] as OneRegisterInstruction).registerA
-                method.removeInstruction(index)
-                method.addInstructions(
-                    index,
-                    "invoke-static { v${call.registerC}, v${call.registerD}, v$interaction }, " +
-                        "$HOLD->open(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)V",
-                )
-                hooks++
             }
         }
         if (hooks == 0) throw PatchException("Long press handler not found.")
@@ -131,10 +140,13 @@ val holdTabsPatch = patch(
 @Suppress("unused")
 val menuLabelsPatch = patch(
     name = "Option to remove menu labels",
-    description = "Adds a switch on the Customize menu screen that leaves only icons on the menu's icon rows.",
+    description = "Adds a switch under the hidden sections on the Customize menu screen that leaves " +
+        "only icons on the menu's icon rows.",
     default = true,
 ) {
     compatibleWith(NIGHTLY)
+
+    dependsOn(composeViewsPatch)
 
     extendWith("extensions/extension.mpe")
 
@@ -155,10 +167,45 @@ val menuLabelsPatch = patch(
             """,
         )
 
-        // The switch sits under the list on the "Customize menu" screen.
-        val editor = mutableClassDefBy("Lorg/mozilla/fenix/components/menu/compose/customize/CustomizeMenuFragment;")
-            .methods.firstOrNull { it.name == "onCreateView" }
-            ?: throw PatchException("Customize menu screen not found.")
-        wrapView(editor, "$LABELS->withSwitch(Landroid/view/View;)Landroid/view/View;")
+        // The switch is one more item of the "Customize menu" list, after the hidden sections.
+        var builder: MethodReference? = null
+        classDefForEach { classDef ->
+            if (classDef.sourceFile != "CustomizeMenu.kt") return@classDefForEach
+            classDef.methods.firstOrNull {
+                AccessFlags.STATIC.isSet(it.accessFlags) && it.returnType == "V" &&
+                    it.parameterTypes.size == 9 && it.parameterTypes[1].toString() == "Ljava/util/List;"
+            }?.let { builder = it }
+        }
+        val sections = builder ?: throw PatchException("Customize menu list not found.")
+        fun calls(instruction: Instruction): Boolean {
+            val call = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+            return call != null && call.definingClass == sections.definingClass &&
+                call.name == sections.name && call.parameterTypes.size == 9
+        }
+        val screens = mutableListOf<String>()
+        classDefForEach { classDef ->
+            if (classDef.methods.any { it.instructionsOrNull?.any(::calls) == true }) {
+                screens.add(classDef.type)
+            }
+        }
+        var added = 0
+        screens.forEach { type ->
+            mutableClassDefBy(type).methods.forEach methods@{ method ->
+                val code = method.instructionsOrNull?.toList() ?: return@methods
+                val last = code.indexOfLast(::calls)
+                if (last < 0) return@methods
+                val list = when (val call = code[last]) {
+                    is Instruction3rc -> call.startRegister
+                    is Instruction35c -> call.registerC
+                    else -> return@methods
+                }
+                method.addInstructions(
+                    last + 1,
+                    "invoke-static/range { v$list .. v$list }, $LABELS->addRow(Ljava/lang/Object;)V",
+                )
+                added++
+            }
+        }
+        if (added == 0) throw PatchException("Customize menu screen not found.")
     }
 }
