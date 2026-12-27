@@ -5,49 +5,103 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** The current page with share and copy buttons, while the address bar is being edited. */
-final class ShareRow {
+public final class ShareRow {
     private ShareRow() {}
 
     private static final String TAG = "fxmods_share_row";
     private static boolean wasEditing;
+    private static volatile Object state;
 
-    static void update(Activity activity, View root) {
-        View bar = FirefoxMods.find(activity, root, "composable_toolbar");
-        boolean editing = false;
-        if (bar != null && Weather.typing(root)) {
-            for (View v = root.findFocus(); v != null && !editing;
-                    v = v.getParent() instanceof View ? (View) v.getParent() : null) {
-                editing = v == bar;
-            }
-        }
-        if (editing == wasEditing) return;
-        wasEditing = editing;
-        ViewGroup content = activity.findViewById(android.R.id.content);
-        if (content == null) return;
-        View old = content.findViewWithTag(TAG);
-        if (old != null) content.removeView(old);
-        String[] page = editing ? page() : null;
-        if (page != null) show(activity, content, bar, page[0], page[1]);
+    /** Called by the patch each time Firefox makes a new browser state. */
+    public static void state(Object made) {
+        state = made;
     }
 
-    private static void show(Activity activity, ViewGroup content, View bar, String url,
-            String title) {
+    static void update(Activity activity, View root) {
+        View focus = Weather.typing(root) ? root.findFocus() : null;
+        // Typing on a website or in an ordinary text field is not editing the address.
+        boolean editing = focus != null && !(focus instanceof EditText) && !web(focus);
+        View find = FirefoxMods.find(activity, root, "findInPageView");
+        if (find != null && find.isShown()) editing = false;
+        ViewGroup content = activity.findViewById(android.R.id.content);
+        if (content == null) return;
+        View row = content.findViewWithTag(TAG);
+        if (editing && !wasEditing) {
+            String[] page = page();
+            if (page != null) row = show(activity, content, page[0], page[1]);
+        } else if (!editing && row != null) {
+            content.removeView(row);
+            row = null;
+        }
+        wasEditing = editing;
+        if (row != null) place(activity, root, content, row);
+    }
+
+    private static boolean web(View view) {
+        for (Class<?> type = view.getClass(); type != null; type = type.getSuperclass()) {
+            if (type.getName().equals("org.mozilla.geckoview.GeckoView")) return true;
+        }
+        return view.getParent() instanceof View && web((View) view.getParent());
+    }
+
+    /**
+     * Suggestions start next to the address bar, so the card goes to the other end: just above
+     * the keyboard, or under the status bar when the address bar is at the bottom.
+     */
+    private static void place(Activity activity, View root, ViewGroup content, View row) {
+        float dp = activity.getResources().getDisplayMetrics().density;
+        View bar = FirefoxMods.find(activity, root, "composable_toolbar");
+        int[] at = new int[2], base = new int[2];
+        content.getLocationInWindow(base);
+        boolean top = true;
+        if (bar != null && bar.isShown()) {
+            bar.getLocationInWindow(at);
+            top = at[1] < root.getHeight() / 2;
+        }
+        int keyboard, status = 0;
+        WindowInsets insets = root.getRootWindowInsets();
+        if (Build.VERSION.SDK_INT >= 30 && insets != null) {
+            keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            status = insets.getInsets(WindowInsets.Type.statusBars()).top;
+        } else {
+            Rect seen = new Rect();
+            root.getWindowVisibleDisplayFrame(seen);
+            keyboard = Math.max(0, root.getHeight() - seen.bottom);
+            status = seen.top;
+        }
+        int gap = (int) (8 * dp);
+        int below = Math.max(0, base[1] + content.getHeight() - (root.getHeight() - keyboard));
+        int bottom = top ? below + gap : 0;
+        int above = top ? 0 : Math.max(0, status - base[1]) + gap;
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) row.getLayoutParams();
+        int gravity = top ? Gravity.BOTTOM : Gravity.TOP;
+        if (params.gravity == gravity && params.bottomMargin == bottom
+                && params.topMargin == above) return;
+        params.gravity = gravity;
+        params.bottomMargin = bottom;
+        params.topMargin = above;
+        row.setLayoutParams(params);
+    }
+
+    private static View show(Activity activity, ViewGroup content, String url, String title) {
         float dp = activity.getResources().getDisplayMetrics().density;
         boolean night = Reflect.night(activity);
         int text = night ? 0xFFE6E1E5 : 0xFF1D1B20;
@@ -83,16 +137,10 @@ final class ShareRow {
         }));
         row.addView(button(activity, "\u2715", text, () -> content.removeView(row)));
 
-        int[] at = new int[2], base = new int[2];
-        bar.getLocationInWindow(at);
-        content.getLocationInWindow(base);
-        boolean top = at[1] < content.getHeight() / 2;
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -2,
-                top ? Gravity.TOP : Gravity.BOTTOM);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         params.leftMargin = params.rightMargin = (int) (8 * dp);
-        if (top) params.topMargin = at[1] - base[1] + bar.getHeight() + (int) (6 * dp);
-        else params.bottomMargin = content.getHeight() - (at[1] - base[1]) + (int) (6 * dp);
         content.addView(row, params);
+        return row;
     }
 
     private static TextView line(Context context, String value, int size, int color) {
@@ -122,11 +170,10 @@ final class ShareRow {
      */
     private static String[] page() {
         try {
-            Object app = Reflect.app();
-            Object components = Reflect.call(app, "getComponents");
-            Object state = store == null ? null : find(store, 4, new java.util.IdentityHashMap<>());
-            if (state == null) state = find(components, 8, new java.util.IdentityHashMap<>());
-            if (state == null) return null;
+            if (state == null) {
+                android.util.Log.w("FirefoxMods", "No browser state seen yet");
+                return null;
+            }
             String all = state.toString();
             Matcher selected = Pattern.compile("selectedTabId=([\\w-]+)").matcher(all);
             if (!selected.find()) return null;
@@ -139,37 +186,5 @@ final class ShareRow {
             android.util.Log.w("FirefoxMods", "Could not read the open page", e);
             return null;
         }
-    }
-
-    private static Object store;
-
-    /** Looks through Firefox's parts for the browser state. */
-    private static Object find(Object from, int depth, java.util.IdentityHashMap<Object, Boolean> seen) {
-        if (from == null || depth == 0 || seen.size() > 2000
-                || seen.put(from, true) != null) return null;
-        Class<?> own = from.getClass();
-        if (own.getName().startsWith("java.") || own.getName().startsWith("android.")) return null;
-        if (String.valueOf(from).startsWith("BrowserState(tabs=")) return from;
-        for (String getter : new String[] {"getCore", "getStore", "getValue"}) {
-            Object next = Reflect.call(from, getter);
-            Object state = next == null ? null : find(next, depth - 1, seen);
-            if (state != null) {
-                if (getter.equals("getStore")) store = next;
-                return state;
-            }
-        }
-        for (Class<?> type = own; type != null; type = type.getSuperclass()) {
-            for (Field field : type.getDeclaredFields()) {
-                if (Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) continue;
-                try {
-                    field.setAccessible(true);
-                    Object state = find(field.get(from), depth - 1, seen);
-                    if (state != null) return state;
-                } catch (Exception ignored) {
-                    // A part that cannot be read is skipped.
-                }
-            }
-        }
-        return null;
     }
 }

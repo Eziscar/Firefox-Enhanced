@@ -82,8 +82,9 @@ public final class LoadingBar {
         } else if (style == 1) {
             line(canvas, x, y, w, r, top, faded, 0, thickness, shown);
         } else {
-            // Just past the bar's edge: passing the other side of "top" puts it there.
-            line(canvas, x, y, w, 0, !top, faded, -thickness, thickness, shown);
+            // Only along the flat part of the edge, so it never runs over a corner. It starts
+            // where the left curve ends and stops where the right one begins.
+            line(canvas, x + r, y, w - 2 * r, 0, !top, faded, -thickness, thickness, shown);
         }
     }
 

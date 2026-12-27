@@ -980,7 +980,10 @@ public final class FirefoxMods {
                     ? "system_accent1_200" : "system_accent1_600", 0xFF7B61FF);
             int progress = prefs.getInt(PROGRESS, 0);
             float thick = prefs.getInt(PROGRESS_WIDTH, progress == 0 ? 30 : 20) / 10f;
-            if (progress == 0) LoadingBar.line(canvas, 0, top, w, 0, false, line, -thick, thick, 60);
+            if (progress == 0) {
+                float side = design == 1 ? r : 0;
+                LoadingBar.line(canvas, side, top, w - 2 * side, 0, false, line, -thick, thick, 60);
+            }
             if (design == 1) {
                 paint.setColor(base);
                 Wedges.draw(canvas, paint, 0, top, w, r, true);
