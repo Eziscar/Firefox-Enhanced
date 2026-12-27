@@ -11,10 +11,10 @@ import android.util.AttributeSet;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.Switch;
 import android.widget.TextView;
 
 /** Stands in for Firefox's toolbar picture: each button can be tapped and changed. */
@@ -84,7 +84,7 @@ public final class ToolbarPreview extends LinearLayout {
         addView(bar, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         if ("expanded".equals(type)) {
-            Switch floating = new Switch(getContext());
+            CheckBox floating = new CheckBox(getContext());
             floating.setText("Floating bar on homepage");
             floating.setTextColor(color(android.R.attr.textColorPrimary));
             floating.setChecked(slots().getBoolean("home_floating", false));
@@ -109,10 +109,14 @@ public final class ToolbarPreview extends LinearLayout {
         int tint = color(android.R.attr.textColorPrimary);
 
         FrameLayout icon = new FrameLayout(getContext());
-        if (chosen == 0 && own instanceof ImageView) {
+        // Firefox looks its icon up on every redraw and crashes if it is missing, so it
+        // always stays in the layout and is only hidden.
+        if (own instanceof ImageView) {
             ((ImageView) own).setImageTintList(ColorStateList.valueOf(tint));
+            own.setVisibility(chosen == 0 ? View.VISIBLE : View.GONE);
             icon.addView(own, new FrameLayout.LayoutParams(px(24), px(24)));
-        } else {
+        }
+        if (chosen != 0 || !(own instanceof ImageView)) {
             String wanted = chosen == 0 ? picture : PICTURES[chosen];
             int id = wanted == null ? 0 : getResources()
                     .getIdentifier(wanted, "drawable", getContext().getPackageName());
@@ -169,7 +173,7 @@ public final class ToolbarPreview extends LinearLayout {
         };
         getContext().getSharedPreferences("fenix_preferences", Context.MODE_PRIVATE)
                 .registerOnSharedPreferenceChangeListener(listener);
-        render();
+        post(this::render);
     }
 
     @Override
