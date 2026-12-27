@@ -243,6 +243,7 @@ val pillAndWallpaperPatch = patch(
         document("res/xml/customization_preferences.xml").use { xml ->
             val category = xml.createElement("androidx.preference.PreferenceCategory").apply {
                 setAttribute("android:title", "Navigation bar")
+                setAttribute("android:key", "fxmods_cat_nav")
                 setAttribute("android:layout", "@layout/preference_cat_style")
             }
             category.addRow(xml, "shape", "Shape", "Pill, rounded, soft square or off")
@@ -253,11 +254,13 @@ val pillAndWallpaperPatch = patch(
             xml.documentElement.appendChild(category)
             val address = xml.createElement("androidx.preference.PreferenceCategory").apply {
                 setAttribute("android:title", "Address bar")
+                setAttribute("android:key", "fxmods_cat_address")
                 setAttribute("android:layout", "@layout/preference_cat_style")
             }
             address.addRow(xml, "corners", "Address bar corner size", "Roundness of the address bar")
             address.addRow(xml, "corner_style", "Address bar design", "Default or rounded corners")
             address.addRow(xml, "scroll", "When scrolling", "Keep, hide, or keep a curved status bar")
+            address.addRow(xml, "progress", "Loading bar", "Default, or along the rounded corners")
             xml.documentElement.appendChild(address)
             val pages = xml.createElement("androidx.preference.PreferenceCategory").apply {
                 setAttribute("android:title", "Settings pages")
@@ -444,8 +447,6 @@ val pillAndWallpaperPatch = patch(
         // Wallpaper, in Settings > Homepage.
         document("res/xml/home_preferences.xml").use { xml ->
             val root = xml.documentElement
-            val row = root.addRow(xml, "wallpaper", "Your photo", "Use your own picture as wallpaper")
-            row.setAttribute("android:icon", "@drawable/fxmods_ic_wallpaper")
             val built = (0 until root.getElementsByTagName("*").length)
                 .map { root.getElementsByTagName("*").item(it) as Element }
                 .firstOrNull { it.getAttribute("android:key").endsWith("/pref_key_show_homepage_weather_widget") }
@@ -453,15 +454,6 @@ val pillAndWallpaperPatch = patch(
             if (built != null) {
                 built.setAttribute("android:layout", "@layout/fxmods_hidden")
                 built.parentNode.insertBefore(menu, built)
-            }
-            // Put it right after Firefox's own Wallpapers row.
-            val all = root.getElementsByTagName("*")
-            val wallpapers = (0 until all.length).map { all.item(it) as Element }
-                .firstOrNull { "pref_key_wallpapers" in it.getAttribute("android:key") }
-            if (wallpapers == null) {
-                root.insertBefore(row, root.firstChild)
-            } else {
-                wallpapers.parentNode.insertBefore(row, wallpapers.nextSibling)
             }
         }
 

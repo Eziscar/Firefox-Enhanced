@@ -8,7 +8,6 @@ import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.classDefForEach
-import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import com.android.tools.smali.dexlib2.Opcode
@@ -41,6 +40,9 @@ val holdTabsPatch = patch(
     extendWith("extensions/extension.mpe")
 
     execute {
+        mutableClassDefBy("Lorg/mozilla/fenix/HomeActivity;").methods.first { it.name == "onCreate" }
+            .addInstructions(0, "invoke-static/range { p0 .. p0 }, $HOLD->activity(Landroid/app/Activity;)V")
+
         // The type that pairs a long press with its popup menu. Its name changes every build.
         var pair = ""
 
@@ -129,7 +131,7 @@ val holdTabsPatch = patch(
 @Suppress("unused")
 val menuLabelsPatch = patch(
     name = "Option to remove menu labels",
-    description = "Adds a switch in Settings > Customize that leaves only icons on the menu's icon rows.",
+    description = "Adds a switch on the Customize menu screen that leaves only icons on the menu's icon rows.",
     default = true,
 ) {
     compatibleWith(NIGHTLY)
@@ -153,14 +155,10 @@ val menuLabelsPatch = patch(
             """,
         )
 
-        document("res/xml/customization_preferences.xml").use { xml ->
-            val row = xml.createElement("androidx.preference.SwitchPreferenceCompat")
-            row.setAttribute("android:key", "hide_menu_labels")
-            row.setAttribute("android:title", "Remove menu labels")
-            row.setAttribute("android:summary", "Show only icons in the menu's icon rows")
-            row.setAttribute("android:defaultValue", "false")
-            row.setAppAttribute("iconSpaceReserved", "false")
-            xml.documentElement.appendChild(row)
-        }
+        // The switch sits under the list on the "Customize menu" screen.
+        val editor = mutableClassDefBy("Lorg/mozilla/fenix/components/menu/compose/customize/CustomizeMenuFragment;")
+            .methods.firstOrNull { it.name == "onCreateView" }
+            ?: throw PatchException("Customize menu screen not found.")
+        wrapView(editor, "$LABELS->withSwitch(Landroid/view/View;)Landroid/view/View;")
     }
 }
