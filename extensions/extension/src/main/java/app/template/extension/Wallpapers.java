@@ -228,7 +228,7 @@ public final class Wallpapers {
                         shape.setRoundRect(0, 0, view.getWidth(), view.getHeight(), 8 * dp);
                     }
                 });
-                if (current.equals("fxmods_custom_" + file.lastModified())) {
+                if (current.equals("fxmods_custom_v2_" + file.lastModified())) {
                     GradientDrawable mark = new GradientDrawable();
                     mark.setCornerRadius(8 * dp);
                     mark.setStroke(px(4), accent);

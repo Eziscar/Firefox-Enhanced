@@ -179,7 +179,9 @@ public final class FirefoxMods {
             // Redraw on focus changes, so the weather pill hides behind search and dialogs.
             root.getViewTreeObserver().addOnWindowFocusChangeListener(focus -> root.invalidate());
             root.getViewTreeObserver().addOnPreDrawListener(() -> {
+                settingsShown = false;
                 boolean moved = cards(activity, root);
+                header(activity, root);
                 Weather.update(activity, root);
                 style(activity, root);
                 // Skip a frame with full-width rows, so they never visibly jump into place.
@@ -222,12 +224,8 @@ public final class FirefoxMods {
         boolean night = (activity.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         int color = themed(activity, android.R.color.system_neutral1_800, 0xFF2B2A33);
-        if (!night) {
-            // A shade darker than the page itself; a fixed light color all but vanished on it.
-            int page = Reflect.themed(activity, android.R.attr.colorBackground, 0xFFFFFFFF);
-            color = 0xFF000000 | (int) ((page >> 16 & 0xFF) * 0.92f) << 16
-                    | (int) ((page >> 8 & 0xFF) * 0.92f) << 8 | (int) ((page & 0xFF) * 0.92f);
-        }
+        // Light mode: white cards on a tinted page, like the homepage menu.
+        if (!night) color = 0xFFFFFFFF;
 
         for (int i = 0; i < rows.length; i++) {
             View row = rows[i];
@@ -237,6 +235,10 @@ public final class FirefoxMods {
             }
             radio(activity, row);
             rename(activity, row);
+            // No descriptions. Radio rows are left to radio(), which shows the chosen one's.
+            if (find(activity, row, "radio_button") == null) {
+                moved |= hide(row.findViewById(android.R.id.summary));
+            }
             // At the edge of the screen the neighbour may exist but not be attached yet.
             boolean first = i == 0 ? !list.canScrollVertically(-1) : !rows[i - 1].isClickable();
             boolean last = i == rows.length - 1 ? !list.canScrollVertically(1)
@@ -311,11 +313,22 @@ public final class FirefoxMods {
         return false;
     }
 
+    private static boolean hide(View view) {
+        if (view == null || view.getVisibility() == View.GONE) return false;
+        view.setVisibility(View.GONE);
+        return true;
+    }
+
+    private static View summary(Activity activity, View row) {
+        View found = find(activity, row, "summary");
+        return found != null ? found : row.findViewById(android.R.id.summary);
+    }
+
     /** A line under the chosen opening screen saying what it does. */
     private static void describe(Activity activity, View row, String key, boolean checked) {
-        View summary = find(activity, row, "summary");
+        View summary = summary(activity, row);
         if (!(summary instanceof TextView)) return;
-        String text = key.equals(FreshStart.KEY) ? "Close all tabs and start on a clean homepage"
+        String text = key.equals(FreshStart.KEY) ? "Open a clean new tab and close your old ones"
                 : key.endsWith("_always") ? "Every time, open your homepage"
                 : key.endsWith("_never") ? "Pick up on the page you were viewing"
                 : "Your last tab, or the homepage after four hours away";
@@ -341,12 +354,16 @@ public final class FirefoxMods {
             String name = text(activity, choice[0]);
             if (name != null && name.contentEquals(shown)) key = choice[1];
         }
-        if (key == null) return;
         // The toolbar shortcut list also has a "Homepage" choice. Leave that one alone.
-        if (key.equals("pref_key_start_on_home_always") && !openingScreen(activity, row)) return;
+        if (key == null || (key.equals("pref_key_start_on_home_always")
+                && !openingScreen(activity, row))) {
+            hide(summary(activity, row));
+            return;
+        }
         SharedPreferences prefs =
                 activity.getSharedPreferences("fenix_preferences", Activity.MODE_PRIVATE);
-        describe(activity, row, key, ((RadioButton) button).isChecked());
+        describe(activity, row, key,
+                prefs.getBoolean(key, ((RadioButton) button).isChecked()));
         if (!prefs.contains(key)) return;
         boolean wanted = prefs.getBoolean(key, false);
         if (((RadioButton) button).isChecked() != wanted) ((RadioButton) button).setChecked(wanted);
@@ -470,6 +487,33 @@ public final class FirefoxMods {
         }
     }
 
+    private static boolean settingsShown;
+    private static final WeakHashMap<View, Drawable> HEADERS = new WeakHashMap<>();
+
+    /** The light settings page: the homepage menu's soft accent color. */
+    private static int page(Context context) {
+        return themed(context, android.R.color.system_accent1_50, 0xFFF0ECF8);
+    }
+
+    private static boolean night(Context context) {
+        return (context.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** Colors the top bar like the settings page, and puts it back on leaving. */
+    private static void header(Activity activity, View root) {
+        View bar = find(activity, root, "navigationToolbar");
+        if (bar == null) return;
+        if (settingsShown && !night(activity)) {
+            if (!HEADERS.containsKey(bar)) {
+                HEADERS.put(bar, bar.getBackground());
+                bar.setBackgroundColor(page(activity));
+            }
+        } else if (HEADERS.containsKey(bar)) {
+            bar.setBackground(HEADERS.remove(bar));
+        }
+    }
+
     /** Returns true if rows moved, so that frame must not be shown. */
     private static boolean cards(Activity activity, View view) {
         if (!(view instanceof ViewGroup)) return false;
@@ -477,6 +521,11 @@ public final class FirefoxMods {
         if (group.getId() == android.R.id.list_container) {
             View list = find(activity, group, "recycler_view");
             if (!(list instanceof ViewGroup)) return false;
+            settingsShown = true;
+            if (!night(activity) && !(group.getBackground() instanceof ColorDrawable
+                    && ((ColorDrawable) group.getBackground()).getColor() == page(activity))) {
+                group.setBackgroundColor(page(activity));
+            }
             clearBottom(activity, (ViewGroup) list);
             return card(activity, (ViewGroup) list);
         }

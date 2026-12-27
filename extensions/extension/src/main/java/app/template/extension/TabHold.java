@@ -1,6 +1,9 @@
 package app.template.extension;
 
 import android.app.Application;
+import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import java.lang.reflect.Field;
@@ -70,11 +73,46 @@ public final class TabHold {
             if (!ours || app == null) return;
             skipPopup = true;
             // A system message stays visible above the keyboard that a new tab opens.
-            Toast.makeText(app, isPrivate ? "New private tab opened" : "New tab opened",
-                    Toast.LENGTH_SHORT).show();
+            if (wantsMessage(app)) {
+                show(app, isPrivate ? "New private tab opened" : "New tab opened");
+            }
         } catch (Exception e) {
             android.util.Log.w("FirefoxMods", "Could not announce the new tab", e);
         }
+    }
+
+    /** On unless switched off; Firefox may keep the choice in either settings file. */
+    private static boolean wantsMessage(Context context) {
+        for (String file : new String[] {
+                "fenix_preferences", context.getPackageName() + "_preferences"}) {
+            if (!context.getSharedPreferences(file, Context.MODE_PRIVATE)
+                    .getBoolean("fxmods_tab_message", true)) return false;
+        }
+        return true;
+    }
+
+    /** A Material You pill. A toast with its own view carries no app icon. */
+    @SuppressWarnings("deprecation")
+    private static void show(Context context, String message) {
+        float dp = context.getResources().getDisplayMetrics().density;
+        boolean night = Reflect.night(context);
+        TextView text = new TextView(context);
+        text.setText(message);
+        text.setTextSize(14);
+        text.setTextColor(Reflect.system(context,
+                night ? "system_neutral1_100" : "system_neutral1_900",
+                night ? 0xFFE6E1E5 : 0xFF1D1B20));
+        text.setPadding((int) (24 * dp), (int) (14 * dp), (int) (24 * dp), (int) (14 * dp));
+        GradientDrawable back = new GradientDrawable();
+        back.setColor(Reflect.system(context,
+                night ? "system_neutral1_800" : "system_neutral1_50",
+                night ? 0xFF2B2930 : 0xFFF5EFF7));
+        back.setCornerRadius(28 * dp);
+        text.setBackground(back);
+        Toast toast = new Toast(context);
+        toast.setDuration(Toast.LENGTH_SHORT);
+        toast.setView(text);
+        toast.show();
     }
 
     /** Opens the popup as Firefox would, unless it would be the empty one. */

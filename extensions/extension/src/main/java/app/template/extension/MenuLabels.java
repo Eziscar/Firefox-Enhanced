@@ -4,18 +4,17 @@ import android.app.Application;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import java.lang.reflect.Method;
@@ -98,24 +97,8 @@ public final class MenuLabels {
         int track = color(context, "colorSurfaceContainerHighest", night ? 0xFF36343B : 0xFFE6E0E9);
         int card = color(context, "colorSurfaceContainerHigh", night ? 0xFF2B2930 : 0xFFECE6F0);
 
-        Switch toggle = new Switch(context);
-        toggle.setShowText(false);
-        toggle.setBackground(null);
-        StateListDrawable tracks = new StateListDrawable();
-        tracks.addState(new int[] {android.R.attr.state_checked}, pill(dp, 52, 32, accent, accent));
-        tracks.addState(new int[0], pill(dp, 52, 32, track, outline));
-        StateListDrawable thumbs = new StateListDrawable();
-        thumbs.addState(new int[] {android.R.attr.state_checked}, thumb(dp, 24, onAccent));
-        thumbs.addState(new int[0], thumb(dp, 16, outline));
-        toggle.setTrackDrawable(tracks);
-        toggle.setThumbDrawable(thumbs);
-        toggle.setTrackTintList(null);
-        toggle.setThumbTintList(null);
-        toggle.setSwitchMinWidth((int) (52 * dp));
-        toggle.setThumbTextPadding(0);
+        Toggle toggle = new Toggle(context, accent, onAccent, track, outline);
         toggle.setChecked(prefs(context).getBoolean(KEY, false));
-        toggle.setClickable(false);
-        toggle.setFocusable(false);
 
         TextView label = new TextView(context);
         label.setText("Remove menu labels");
@@ -131,7 +114,7 @@ public final class MenuLabels {
         back.setCornerRadius(16 * dp);
         line.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33888888), back, null));
         line.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        line.addView(toggle);
+        line.addView(toggle, new LinearLayout.LayoutParams((int) (52 * dp), (int) (32 * dp)));
         line.setContentDescription("Remove menu labels, " + (toggle.isChecked() ? "on" : "off"));
         line.setOnClickListener(v -> {
             boolean on = !toggle.isChecked();
@@ -148,25 +131,48 @@ public final class MenuLabels {
         return outer;
     }
 
-    private static GradientDrawable pill(float dp, int width, int height, int fill, int border) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(fill);
-        shape.setCornerRadius(height / 2f * dp);
-        shape.setStroke((int) (2 * dp), border);
-        shape.setSize((int) (width * dp), (int) (height * dp));
-        return shape;
-    }
+    /** A 52 by 32 Material 3 switch: handle centres at 16 and 36. */
+    private static final class Toggle extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int accent, onAccent, track, outline;
+        private boolean checked;
 
-    /** A round handle centred in a 26 by 32 space, so both sizes move along the same path. */
-    private static LayerDrawable thumb(float dp, int size, int color) {
-        GradientDrawable circle = new GradientDrawable();
-        circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(color);
-        circle.setSize((int) (size * dp), (int) (size * dp));
-        LayerDrawable layers = new LayerDrawable(new GradientDrawable[] {circle});
-        int side = (int) ((26 - size) / 2f * dp), edge = (int) ((32 - size) / 2f * dp);
-        layers.setLayerInset(0, side, edge, side, edge);
-        return layers;
+        Toggle(Context context, int accent, int onAccent, int track, int outline) {
+            super(context);
+            this.accent = accent;
+            this.onAccent = onAccent;
+            this.track = track;
+            this.outline = outline;
+        }
+
+        boolean isChecked() {
+            return checked;
+        }
+
+        void setChecked(boolean on) {
+            checked = on;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float dp = getWidth() / 52f, middle = getHeight() / 2f, r = 16 * dp;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(checked ? accent : track);
+            canvas.drawRoundRect(0, 0, getWidth(), getHeight(), r, r, paint);
+            if (!checked) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(2 * dp);
+                paint.setColor(outline);
+                canvas.drawRoundRect(dp, dp, getWidth() - dp, getHeight() - dp,
+                        r - dp, r - dp, paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
+            paint.setColor(checked ? onAccent : outline);
+            boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+            float x = (checked != rtl ? 36 : 16) * dp;
+            canvas.drawCircle(x, middle, (checked ? 12 : 8) * dp, paint);
+        }
     }
 
     /** A color of Firefox's theme, by name. */
