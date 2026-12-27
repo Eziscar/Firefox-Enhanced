@@ -121,6 +121,19 @@ val toolbarSlotsPatch = patch(
             """,
         )
 
+        // The preview has its own list for every button, so drop Firefox's list for the first one.
+        val options = mutableClassDefBy("Lorg/mozilla/fenix/settings/ToolbarShortcutPreference;")
+            .methods.firstOrNull { it.name == "getShortcutOptions" }
+            ?: throw PatchException("Shortcut list not found.")
+        options.addInstructions(
+            0,
+            """
+                new-instance v0, Ljava/util/ArrayList;
+                invoke-direct { v0 }, Ljava/util/ArrayList;-><init>()V
+                return-object v0
+            """,
+        )
+
         // Replace the pictures in Settings > Customize > Toolbar shortcut with tappable bars.
         mapOf(
             "toolbar_expanded_shortcut_preview" to ("expanded" to "selected_expanded_shortcut_icon"),
