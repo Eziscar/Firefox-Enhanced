@@ -221,8 +221,13 @@ public final class FirefoxMods {
         int level = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).getInt(SPACING, 1);
         boolean night = (activity.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        int color = themed(activity, night ? android.R.color.system_neutral1_800
-                : android.R.color.system_neutral1_50, night ? 0xFF2B2A33 : 0xFFF0EFF5);
+        int color = themed(activity, android.R.color.system_neutral1_800, 0xFF2B2A33);
+        if (!night) {
+            // A shade darker than the page itself; a fixed light color all but vanished on it.
+            int page = Reflect.themed(activity, android.R.attr.colorBackground, 0xFFFFFFFF);
+            color = 0xFF000000 | (int) ((page >> 16 & 0xFF) * 0.92f) << 16
+                    | (int) ((page >> 8 & 0xFF) * 0.92f) << 8 | (int) ((page & 0xFF) * 0.92f);
+        }
 
         for (int i = 0; i < rows.length; i++) {
             View row = rows[i];

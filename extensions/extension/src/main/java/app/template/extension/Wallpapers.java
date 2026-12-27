@@ -1,11 +1,10 @@
 package app.template.extension;
 
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -17,11 +16,14 @@ import android.view.ViewOutlineProvider;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 
@@ -30,9 +32,9 @@ public final class Wallpapers {
     private Wallpapers() {}
 
     /** Called while the page's scrolling column is being built, before its first group. */
-    public static void section(Object composer) {
+    public static void section(Object composer, Object onSelect, Object selected) {
         Compose.view(composer, context -> {
-            View section = new Section(context);
+            View section = new Section(context, onSelect, selected);
             section.setLayoutParams(new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             return section;
@@ -76,40 +78,69 @@ public final class Wallpapers {
         }
     }
 
-    /** Stores the photo as a wallpaper of its own, which Firefox loads when it starts. */
-    private static void use(Context context, int slot) {
+    /** White buttons and text on a dark photo, dark ones on a light photo. */
+    private static boolean isLight(File source) {
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = 8;
+        Bitmap bitmap = BitmapFactory.decodeFile(source.getPath(), options);
+        if (bitmap == null) return false;
+        // The top and bottom quarters, where the header and the toolbar sit.
+        long sum = 0;
+        int count = 0;
+        for (int y = 0; y < bitmap.getHeight(); y += 4) {
+            if (y > bitmap.getHeight() / 4 && y < bitmap.getHeight() * 3 / 4) continue;
+            for (int x = 0; x < bitmap.getWidth(); x += 4) {
+                int pixel = bitmap.getPixel(x, y);
+                sum += (Color.red(pixel) * 299 + Color.green(pixel) * 587
+                        + Color.blue(pixel) * 114) / 1000;
+                count++;
+            }
+        }
+        return count > 0 && sum / count > 140;
+    }
+
+    /**
+     * Saves the photo as a wallpaper of its own and hands it to the page's own "selected"
+     * action, so Firefox shows it at once, with its usual message.
+     */
+    private static void use(Context context, int slot, Object onSelect, Object selected) {
         try {
             File source = photo(context, slot);
-            String name = "fxmods_custom_" + source.lastModified();
+            String name = "fxmods_custom_v2_" + source.lastModified();
             File folder = new File(new File(context.getFilesDir(), "wallpapers"), name);
             folder.mkdirs();
             for (String file : new String[] {"portrait.png", "landscape.png", "thumbnail.png"}) {
                 Files.copy(source.toPath(), new File(folder, file).toPath(),
                         StandardCopyOption.REPLACE_EXISTING);
             }
-            SharedPreferences prefs =
-                    context.getSharedPreferences("fenix_preferences", Context.MODE_PRIVATE);
-            prefs.edit().putString("pref_key_current_wallpaper", name)
-                    .remove("pref_key_current_wallpaper_text_color")
-                    .remove("pref_key_current_wallpaper_card_color_light")
-                    .remove("pref_key_current_wallpaper_card_color_dark")
-                    .commit();
-            new AlertDialog.Builder(context, Reflect.night(context)
-                    ? android.R.style.Theme_DeviceDefault_Dialog_Alert
-                    : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
-                    .setTitle("Wallpaper set")
-                    .setMessage("Restart Firefox to show it.")
-                    .setNegativeButton("Later", null)
-                    .setPositiveButton("Restart", (d, w) -> {
-                        Intent start = context.getPackageManager()
-                                .getLaunchIntentForPackage(context.getPackageName());
-                        context.startActivity(Intent.makeRestartActivityTask(start.getComponent()));
-                        Runtime.getRuntime().exit(0);
-                    })
-                    .show();
+            boolean light = isLight(source);
+            // Firefox tints the homepage buttons and text with these.
+            Long text = light ? 0xFF15141AL : 0xFFFBFBFEL;
+            Long cardLight = 0xE6FFFFFFL;
+            Long cardDark = 0xE62B2A33L;
+            context.getSharedPreferences("fenix_preferences", Context.MODE_PRIVATE).edit()
+                    .putString("pref_key_current_wallpaper", name)
+                    .putLong("pref_key_current_wallpaper_text_color", text)
+                    .putLong("pref_key_current_wallpaper_card_color_light", cardLight)
+                    .putLong("pref_key_current_wallpaper_card_color_dark", cardDark)
+                    .apply();
+
+            Constructor<?> create = selected.getClass().getConstructors()[0];
+            for (Constructor<?> c : selected.getClass().getConstructors()) {
+                if (c.getParameterTypes().length == 7) create = c;
+            }
+            Class<?>[] types = create.getParameterTypes();
+            Object collection = Reflect.field(selected, types[1].getName());
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            Object ready = Enum.valueOf((Class) types[5], "Downloaded");
+            Object wallpaper = create.newInstance(
+                    name, collection, text, cardLight, cardDark, ready, ready);
+            Method choose = onSelect.getClass().getMethod("invoke", Object.class);
+            choose.setAccessible(true);
+            choose.invoke(onSelect, wallpaper);
         } catch (Exception e) {
-            android.widget.Toast.makeText(context, "Could not set the wallpaper.",
-                    android.widget.Toast.LENGTH_LONG).show();
+            android.util.Log.w("FirefoxMods", "Could not set the wallpaper", e);
+            Toast.makeText(context, "Could not set the wallpaper.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -121,8 +152,12 @@ public final class Wallpapers {
         private final float dp;
         private final boolean large;
 
-        Section(Context context) {
+        private final Object onSelect, selected;
+
+        Section(Context context, Object onSelect, Object selected) {
             super(context);
+            this.onSelect = onSelect;
+            this.selected = selected;
             dp = context.getResources().getDisplayMetrics().density;
             large = context.getResources().getConfiguration().screenWidthDp >= 600;
             setOrientation(VERTICAL);
@@ -201,7 +236,7 @@ public final class Wallpapers {
                 }
                 int chosen = slot;
                 image.setOnClickListener(v -> {
-                    use(context, chosen);
+                    use(context, chosen, onSelect, selected);
                     render();
                 });
                 tile(row, image);
