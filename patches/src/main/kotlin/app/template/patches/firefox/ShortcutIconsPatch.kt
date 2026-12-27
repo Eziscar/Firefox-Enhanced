@@ -1,7 +1,6 @@
 package app.template.patches.firefox
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
-import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructionsOrNull
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.ApkFileType
@@ -13,8 +12,6 @@ import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import com.android.tools.smali.dexlib2.Opcode
-import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction3rc
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -37,8 +34,8 @@ private val FIREFOX_ICONS = Compatibility(
 @Suppress("unused")
 val shortcutIconsPatch = patch(
     name = "Load shortcut icons",
-    description = "Sharp shortcut icons that show at once from a saved copy, with no gray " +
-        "circle or tile behind logos.",
+    description = "Sharp shortcut icons that show at once from a saved copy and stay " +
+        "visible in light and dark mode.",
     default = true,
 ) {
     compatibleWith(FIREFOX_ICONS)
@@ -105,7 +102,6 @@ val shortcutIconsPatch = patch(
                 "$SHORTCUTS->icon(Ljava/lang/String;FLjava/lang/Object;)V",
         )
 
-        // No circle and no shadow behind the icon; the icon gets the whole circle's space.
         val card = topSite("TopSiteFaviconCard-")
 
         // The card remembers a value itself; use the same two composer methods.
@@ -131,19 +127,5 @@ val shortcutIconsPatch = patch(
             )
         }
 
-        val shadow = card.instructionsOrNull!!.toList().indexOfFirst {
-            (it as? NarrowLiteralInstruction)?.narrowLiteral == 6f.toRawBits()
-        }
-        if (shadow < 0) throw PatchException("Shortcut card shadow not found.")
-        val register = (card.getInstruction(shadow) as OneRegisterInstruction).registerA
-        card.replaceInstruction(shadow, "const/high16 v$register, 0x0")
-        // p0: circle size, p1: icon size, p3/p4: circle color (0 is transparent).
-        card.addInstructions(
-            0,
-            """
-                move/16 p1, p0
-                const-wide/16 p3, 0x0
-            """,
-        )
     }
 }
