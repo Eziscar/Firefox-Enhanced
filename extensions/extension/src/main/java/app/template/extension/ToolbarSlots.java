@@ -36,6 +36,8 @@ public final class ToolbarSlots {
             if (usual.getDeclaringClass().getSimpleName().equals("HomeToolbarAction")) {
                 if (name.equals("Homepage")) name = "FakeHomepage";
                 if (name.equals("Share")) name = "FakeShare";
+                if (name.equals("Bookmark")) name = "FakeBookmark";
+                if (name.equals("Translate")) name = "FakeTranslate";
             }
             return Enum.valueOf((Class) usual.getDeclaringClass(), name);
         } catch (Exception e) {

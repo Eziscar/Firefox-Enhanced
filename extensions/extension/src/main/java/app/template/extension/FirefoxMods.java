@@ -514,85 +514,9 @@ public final class FirefoxMods {
         for (int i = 0; i < group.getChildCount(); i++) covered(group.getChildAt(i), height);
     }
 
-    /** The homepage bar is drawn by Compose and can't be reshaped, so a pill is drawn over it. */
-    private static final WeakHashMap<View, HomePill> PILLS = new WeakHashMap<>();
-
-    private static void homePill(Activity activity, View root, SharedPreferences prefs) {
-        HomePill pill = PILLS.get(root);
-        if (pill == null) {
-            pill = new HomePill();
-            PILLS.put(root, pill);
-            ((ViewGroup) root).getOverlay().add(pill);
-        }
-        View home = find(activity, root, "homepageView");
-        WindowInsets insets = root.getRootWindowInsets();
-        int shape = prefs.getInt(SHAPE, 0);
-        boolean show = home != null && home.isShown() && root.hasWindowFocus() && insets != null
-                && shape != 3 && !Weather.typing(root)
-                && activity.getSharedPreferences("toolbar_slots", Activity.MODE_PRIVATE)
-                        .getBoolean("home_floating", false)
-                && activity.getSharedPreferences("fenix_preferences", Activity.MODE_PRIVATE)
-                        .getBoolean("pref_key_toolbar_expanded", false);
-        if (!show) {
-            pill.update(new RectF(), 0, 0, 0);
-            return;
-        }
-        float dp = activity.getResources().getDisplayMetrics().density;
-        float bottom = root.getHeight() - insets.getStableInsetBottom();
-        float side = root.getWidth() * (100 - prefs.getInt(WIDTH, 92)) / 200f;
-        // Firefox's bottom navigation bar is 48dp tall.
-        pill.update(new RectF(side, bottom - 47 * dp, root.getWidth() - side, bottom - dp),
-                Math.min(CORNERS_DP[shape], 23) * dp, surface(activity), dp);
-    }
-
-    private static final class HomePill extends Drawable {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF area = new RectF();
-        private float radius, line;
-        private int color;
-        private String last = "";
-
-        void update(RectF next, float radius, int color, float line) {
-            String state = next.toShortString() + radius + "," + color;
-            if (state.equals(last)) return;
-            last = state;
-            area.set(next);
-            this.radius = radius;
-            this.color = color;
-            this.line = line;
-            setBounds(0, 0, 10000, 10000);
-            invalidateSelf();
-        }
-
-        @Override
-        public void draw(Canvas canvas) {
-            if (area.isEmpty()) return;
-            // See-through, because it lies on top of the buttons.
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor((color & 0x00FFFFFF) | 0x33000000);
-            canvas.drawRoundRect(area, radius, radius, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(line);
-            paint.setColor(0x55888888);
-            canvas.drawRoundRect(area, radius, radius, paint);
-        }
-
-        @Override
-        public void setAlpha(int alpha) {}
-
-        @Override
-        public void setColorFilter(ColorFilter filter) {}
-
-        @Override
-        public int getOpacity() {
-            return PixelFormat.TRANSLUCENT;
-        }
-    }
-
     private static void style(Activity activity, View root) {
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
         corners(activity, root, prefs);
-        homePill(activity, root, prefs);
 
         View bar = find(activity, root, "navigation_bar");
         if (bar == null || !(bar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
