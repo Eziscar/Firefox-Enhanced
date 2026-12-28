@@ -15,13 +15,13 @@ group = "app.template"
 patches {
     // TODO: Update this section with your project details.
     about {
-        name = "UserXYZ Patches"
-        description = "Patches for apps I like"
-        source = "git@github.com:UserXYZ/morphe-patches.git"
-        author = "Awesome dev"
-        contact = "na"
-        website = "na"
-        license = "GPLv3"
+    name = "Firefox Enhanced"
+    description = "Patches for Firefox and Firefox Nightly"
+    source = "git@github.com:Eziscar/Firefox-Enhanced.git"
+    author = "Eziscar"
+    contact = "na"
+    website = "https://github.com/Eziscar/Firefox-Enhanced"
+    license = "GPLv3"
     }
 }
 
