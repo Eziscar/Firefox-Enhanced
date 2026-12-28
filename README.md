@@ -1,7 +1,7 @@
 # Firefox-Enhanced
 A modified version of Firefox made for mostly personal use.
 
-## ❓ About
+## About
 
 Patches for apps I like.
 
