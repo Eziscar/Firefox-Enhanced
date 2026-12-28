@@ -34,6 +34,16 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      # Adds the accent color, hide ads, hide VPN and telemetry patches, and the Firefox branding.
+      - name: Merge patches
+        run: |
+          set -e
+          python3 .github/scripts/merge.py
+          git clone -q --depth 1 --filter=blob:none --sparse --branch release https://github.com/mozilla-firefox/firefox.git /tmp/ff
+          git -C /tmp/ff sparse-checkout set mobile/android/fenix/app/src
+          python3 .github/scripts/brand.py /tmp/ff
+          python3 .github/scripts/fix_accent.py
+
       # Semantic release runs its own Gradle build command.
       # Only dev and main branch will generate a release as specified by .releaserc
       - name: Release
