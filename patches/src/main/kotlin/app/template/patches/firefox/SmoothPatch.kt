@@ -1,5 +1,7 @@
 package app.template.patches.firefox
 
+import app.template.patches.shared.Constants.APP_FIREFOX
+import app.template.patches.shared.Constants.APP_NIGHTLY
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructionsOrNull
 import app.morphe.patcher.patch.ApkFileType
@@ -51,7 +53,7 @@ val smoothPatch = patch(
     description = "Animated pages and toolbars, and address bar suggestions in Material You cards.",
     default = true,
 ) {
-    compatibleWith(app("Firefox", "org.mozilla.firefox"), app("Firefox Nightly", "org.mozilla.fenix"))
+    compatibleWith(APP_FIREFOX, APP_NIGHTLY)
 
     extendWith("extensions/extension.mpe")
 

@@ -1,5 +1,7 @@
 package app.template.patches.firefox
 
+import app.template.patches.shared.Constants.APP_FIREFOX
+import app.template.patches.shared.Constants.APP_NIGHTLY
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
@@ -38,7 +40,7 @@ val settingsPagesPatch = patch(
     description = "Moves those settings out of Customize into two pages of their own.",
     default = true,
 ) {
-    compatibleWith(PAGES_NIGHTLY)
+    compatibleWith(APP_FIREFOX, APP_NIGHTLY)
 
     extendWith("extensions/extension.mpe")
 
@@ -139,7 +141,7 @@ val menuAndWallpaperPatch = patch(
         "optional thin loading bar along the address bar.",
     default = true,
 ) {
-    compatibleWith(PAGES_NIGHTLY)
+    compatibleWith(APP_FIREFOX, APP_NIGHTLY)
 
     dependsOn(composeViewsPatch)
 

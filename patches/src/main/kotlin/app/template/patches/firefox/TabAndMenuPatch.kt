@@ -1,5 +1,7 @@
 package app.template.patches.firefox
 
+import app.template.patches.shared.Constants.APP_FIREFOX
+import app.template.patches.shared.Constants.APP_NIGHTLY
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructionsOrNull
 import app.morphe.patcher.extensions.InstructionExtensions.removeInstruction
@@ -38,7 +40,7 @@ val holdTabsPatch = patch(
     description = "Holding the tabs button opens a new tab. Tapping it still opens the tabs.",
     default = true,
 ) {
-    compatibleWith(NIGHTLY)
+    compatibleWith(APP_FIREFOX, APP_NIGHTLY)
 
     extendWith("extensions/extension.mpe")
 
@@ -144,7 +146,7 @@ val menuLabelsPatch = patch(
         "only icons on the menu's icon rows.",
     default = true,
 ) {
-    compatibleWith(NIGHTLY)
+    compatibleWith(APP_FIREFOX, APP_NIGHTLY)
 
     dependsOn(composeViewsPatch)
 

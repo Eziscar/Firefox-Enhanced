@@ -1,5 +1,7 @@
 package app.template.patches.firefox
 
+import app.template.patches.shared.Constants.APP_FIREFOX
+import app.template.patches.shared.Constants.APP_NIGHTLY
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructionsOrNull
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
@@ -38,7 +40,7 @@ val shortcutIconsPatch = patch(
         "visible in light and dark mode.",
     default = true,
 ) {
-    compatibleWith(FIREFOX_ICONS)
+    compatibleWith(APP_FIREFOX, APP_NIGHTLY)
 
     dependsOn(composeViewsPatch)
 

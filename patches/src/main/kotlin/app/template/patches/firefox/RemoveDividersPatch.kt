@@ -1,5 +1,7 @@
 package app.template.patches.firefox
 
+import app.template.patches.shared.Constants.APP_FIREFOX
+import app.template.patches.shared.Constants.APP_NIGHTLY
 import app.morphe.patcher.extensions.InstructionExtensions.instructionsOrNull
 import app.morphe.patcher.extensions.InstructionExtensions.removeInstruction
 import app.morphe.patcher.patch.ApkFileType
@@ -65,7 +67,7 @@ val removeDividersPatch = patch(
     description = "Removes the gray lines in Settings, on the toolbars and in other Compose screens.",
     default = true,
 ) {
-    compatibleWith(FIREFOX)
+    compatibleWith(APP_FIREFOX, APP_NIGHTLY)
 
     execute {
         // Settings: make every version of the divider drawable empty.

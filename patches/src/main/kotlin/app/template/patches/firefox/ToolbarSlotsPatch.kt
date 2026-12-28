@@ -1,5 +1,7 @@
 package app.template.patches.firefox
 
+import app.template.patches.shared.Constants.APP_FIREFOX
+import app.template.patches.shared.Constants.APP_NIGHTLY
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructionsOrNull
@@ -45,7 +47,7 @@ val toolbarSlotsPatch = patch(
         "menu. Also stops the animation when settings pages open.",
     default = true,
 ) {
-    compatibleWith(NIGHTLY_ONLY)
+    compatibleWith(APP_FIREFOX, APP_NIGHTLY)
 
     extendWith("extensions/extension.mpe")
 

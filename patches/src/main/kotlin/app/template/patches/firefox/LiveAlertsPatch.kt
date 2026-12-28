@@ -1,5 +1,7 @@
 package app.template.patches.firefox
 
+import app.template.patches.shared.Constants.APP_FIREFOX
+import app.template.patches.shared.Constants.APP_NIGHTLY
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
@@ -54,18 +56,7 @@ val liveAlertsPatch = patch(
         "(OnePlus Live Alerts). Needs Android 16 or newer.",
     default = true,
 ) {
-    compatibleWith(
-        Compatibility(
-            name = "Firefox",
-            packageName = "org.mozilla.firefox",
-            apkFileType = ApkFileType.APK,
-            appIconColor = 0xFF7139,
-            targets = listOf(
-                AppTarget(version = "162.0.3", isExperimental = true),
-                AppTarget(version = "161.0.1", isExperimental = true),
-            ),
-        ),
-    )
+    compatibleWith(APP_FIREFOX, APP_NIGHTLY)
 
     extendWith("extensions/extension.mpe")
 

@@ -1,5 +1,7 @@
 package app.template.patches.firefox
 
+import app.template.patches.shared.Constants.APP_FIREFOX
+import app.template.patches.shared.Constants.APP_NIGHTLY
 import app.morphe.patcher.patch.ApkFileType
 import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
@@ -26,16 +28,7 @@ val accountRowPatch = patch(
     description = "Bigger profile picture and email text on the account row in Settings.",
     default = true,
 ) {
-    compatibleWith(
-        FIREFOX_ACCOUNT,
-        Compatibility(
-            name = "Firefox Nightly",
-            packageName = "org.mozilla.fenix",
-            apkFileType = ApkFileType.APK,
-            appIconColor = 0xFF7139,
-            targets = listOf(AppTarget(version = null, isExperimental = true)),
-        ),
-    )
+    compatibleWith(APP_FIREFOX, APP_NIGHTLY)
 
     execute {
         val layouts = listDecodableFiles("res/**").filter {
