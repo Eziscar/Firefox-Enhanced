@@ -15,6 +15,7 @@ import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
+import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction3rc
@@ -82,7 +83,7 @@ val smoothPatch = patch(
         val bySource = mutableMapOf<String, MutableList<ClassDef>>()
         val wanted = setOf(
             "ViewYTranslationStrategy.kt", "Padding.kt", "RoundedCornerShape.kt", "Background.kt",
-            "Suggestion.kt", "Suggestions.kt", "ClipboardSuggestionBar.kt",
+            "Suggestion.kt", "Suggestions.kt", "ClipboardSuggestionBar.kt", "BrowserToolbarState.kt",
         )
         val clips = mutableListOf<Method>()
         classDefForEach { classDef ->
@@ -107,6 +108,68 @@ val smoothPatch = patch(
             tuned = true
         }
         if (!tuned) throw PatchException("Toolbar animation not found.")
+
+        // Scrolling: glide the bars instead of moving them with the finger.
+        val strategies = bySource["ViewYTranslationStrategy.kt"].orEmpty()
+        val base = strategies.firstOrNull { c ->
+            c.fields.any { it.type == "Landroid/animation/ValueAnimator;" }
+        } ?: throw PatchException("Toolbar animation not found.")
+        val animator = base.fields.first { it.type == "Landroid/animation/ValueAnimator;" }
+        val read = "iget-object v0, p0, ${base.type}->${animator.name}:Landroid/animation/ValueAnimator;"
+        fun Method.isScroll() = types() == listOf("Landroid/view/ViewGroup;", "F") && returnType == "V"
+        // Snapping is the one that compares the position with half the height.
+        fun Method.isSnap() = types() == listOf("Landroid/view/View;") && returnType == "V" &&
+            instructionsOrNull?.any { (it as? NarrowLiteralInstruction)?.narrowLiteral == 0x40000000 } == true
+        var glides = 0
+        strategies.forEach { classDef ->
+            // The class for a top bar replaces the scrolling of the base class.
+            val side = if (classDef.type != base.type && classDef.methods.any { it.isScroll() }) "Top" else "Bottom"
+            mutableClassDefBy(classDef.type).methods.forEach { method ->
+                if (method.instructionsOrNull == null) return@forEach
+                if (method.isScroll()) {
+                    method.addInstructions(
+                        0,
+                        """
+                            $read
+                            invoke-static { p1, p2, v0 }, $EXT/Motion;->scroll$side(Landroid/view/View;FLandroid/animation/ValueAnimator;)V
+                            return-void
+                        """,
+                    )
+                    glides++
+                } else if (method.isSnap()) {
+                    method.addInstructions(
+                        0,
+                        """
+                            $read
+                            invoke-static { p1, v0 }, $EXT/Motion;->settle$side(Landroid/view/View;Landroid/animation/ValueAnimator;)V
+                            return-void
+                        """,
+                    )
+                }
+            }
+        }
+        if (glides == 0) throw PatchException("Toolbar scrolling not found.")
+
+        // Tells whether the search page is open, even with the keyboard closed.
+        var watched = false
+        bySource["BrowserToolbarState.kt"].orEmpty().forEach { classDef ->
+            mutableClassDefBy(classDef.type).methods
+                .filter { it.name == "<init>" && it.parameterTypes.size == 4 }
+                .forEach { init ->
+                    val code = init.instructionsOrNull!!.toList()
+                    val parent = code.indexOfFirst {
+                        ((it as? ReferenceInstruction)?.reference as? MethodReference)?.definingClass == "Ljava/lang/Object;" &&
+                            ((it as ReferenceInstruction).reference as MethodReference).name == "<init>"
+                    }
+                    if (parent < 0) return@forEach
+                    init.addInstructions(
+                        parent + 1,
+                        "invoke-static/range { p0 .. p0 }, $EXT/Motion;->toolbar(Ljava/lang/Object;)V",
+                    )
+                    watched = true
+                }
+        }
+        if (!watched) throw PatchException("Address bar state not found.")
 
         // Compose's padding, shape, background and clip.
         val padding = methods("Padding.kt").firstOrNull {
