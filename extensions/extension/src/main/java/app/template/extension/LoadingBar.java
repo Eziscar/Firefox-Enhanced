@@ -57,13 +57,13 @@ public final class LoadingBar {
         // In case Firefox removes its bar without ever reporting the end.
         if (value < 100 && now - heard > 20000) value = 100;
         if (shown < value) {
-            float speed = Math.max(30, Math.min(160, (value - shown) * 5));
+            float speed = Math.max(140, Math.min(520, (value - shown) * 10));
             shown = Math.min(value, shown + speed * seconds);
         } else if (value < 100) {
             // Keep creeping while the page is quiet.
-            shown = Math.min(Math.max(shown, 92), shown + 3 * seconds);
+            shown = Math.min(Math.max(shown, 92), shown + 8 * seconds);
         } else {
-            alpha -= 4 * seconds;
+            alpha -= 8 * seconds;
             if (alpha <= 0) {
                 value = 0;
                 shown = 0;

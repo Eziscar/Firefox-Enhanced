@@ -6,7 +6,11 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Rect;
+import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -15,6 +19,7 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -35,12 +40,17 @@ public final class ShareRow {
         state = made;
     }
 
-    static void update(Activity activity, View root) {
+    /** True while the address bar is being typed in. */
+    static boolean editing(Activity activity, View root) {
         View focus = Weather.typing(root) ? root.findFocus() : null;
         // Typing on a website or in an ordinary text field is not editing the address.
         boolean editing = focus != null && !(focus instanceof EditText) && !web(focus);
         View find = FirefoxMods.find(activity, root, "findInPageView");
-        if (find != null && find.isShown()) editing = false;
+        return editing && (find == null || !find.isShown());
+    }
+
+    static void update(Activity activity, View root) {
+        boolean editing = editing(activity, root);
         ViewGroup content = activity.findViewById(android.R.id.content);
         if (content == null) return;
         View row = content.findViewWithTag(TAG);
@@ -48,11 +58,18 @@ public final class ShareRow {
             String[] page = page();
             if (page != null) row = show(activity, content, page[0], page[1]);
         } else if (!editing && row != null) {
-            content.removeView(row);
+            dismiss(content, row);
             row = null;
         }
         wasEditing = editing;
         if (row != null) place(activity, root, content, row);
+    }
+
+    /** Fades the card away. The tag goes first, so it is never found again while leaving. */
+    private static void dismiss(ViewGroup content, View row) {
+        row.setTag(null);
+        row.animate().alpha(0).translationY(row.getHeight() / 3f).setDuration(140)
+                .withEndAction(() -> content.removeView(row)).start();
     }
 
     private static boolean web(View view) {
@@ -101,46 +118,76 @@ public final class ShareRow {
         row.setLayoutParams(params);
     }
 
+    /** A Material You card: site letter, title and address, then tonal icon buttons. */
     private static View show(Activity activity, ViewGroup content, String url, String title) {
         float dp = activity.getResources().getDisplayMetrics().density;
         boolean night = Reflect.night(activity);
         int text = night ? 0xFFE6E1E5 : 0xFF1D1B20;
+        int soft = night ? 0xFFC9C5D0 : 0xFF49454F;
+        int tonal = Reflect.system(activity, night ? "system_accent2_700" : "system_accent2_100",
+                night ? 0xFF46464F : 0xFFDFE1F0);
+        int onTonal = Reflect.system(activity, night ? "system_accent1_100" : "system_accent1_900",
+                text);
+
         LinearLayout row = new LinearLayout(activity);
         row.setTag(TAG);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding((int) (16 * dp), (int) (8 * dp), (int) (4 * dp), (int) (8 * dp));
+        row.setPadding((int) (12 * dp), (int) (12 * dp), (int) (8 * dp), (int) (12 * dp));
         row.setClickable(true);
         GradientDrawable back = new GradientDrawable();
-        back.setColor(Reflect.system(activity, night ? "system_neutral1_800" : "system_neutral1_50",
-                night ? 0xFF2F2F35 : 0xFFF7F6FB));
-        back.setCornerRadius(20 * dp);
+        back.setColor(Cards.color(activity));
+        back.setCornerRadius(28 * dp);
         row.setBackground(back);
-        row.setElevation(8 * dp);
+        row.setElevation(3 * dp);
+
+        String host = Uri.parse(url).getHost();
+        if (host == null) host = url;
+        if (host.startsWith("www.")) host = host.substring(4);
+        TextView letter = line(activity,
+                host.isEmpty() ? "?" : host.substring(0, 1).toUpperCase(), 18, onTonal);
+        letter.setGravity(Gravity.CENTER);
+        letter.setBackground(circle(tonal));
+        row.addView(letter, new LinearLayout.LayoutParams((int) (40 * dp), (int) (40 * dp)));
 
         LinearLayout words = new LinearLayout(activity);
         words.setOrientation(LinearLayout.VERTICAL);
-        words.addView(line(activity, title.isEmpty() ? url : title, 16, text));
-        words.addView(line(activity, url, 13, Reflect.system(activity,
-                night ? "system_accent1_200" : "system_accent1_600", 0xFF7B61FF)));
+        words.setPadding((int) (12 * dp), 0, (int) (4 * dp), 0);
+        words.addView(line(activity, title.isEmpty() ? host : title, 16, text));
+        words.addView(line(activity, url, 13, soft));
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
 
-        row.addView(button(activity, "Share", text, () -> {
+        button(activity, row, "mozac_ic_share_android_24", "Share", tonal, onTonal, () -> {
             Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_TEXT, url).putExtra(Intent.EXTRA_SUBJECT, title);
             activity.startActivity(Intent.createChooser(send, null));
-        }));
-        row.addView(button(activity, "Copy", text, () -> {
+        });
+        button(activity, row, "mozac_ic_clipboard_24", "Copy link", tonal, onTonal, () -> {
             ClipboardManager clipboard =
                     (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
             clipboard.setPrimaryClip(ClipData.newPlainText(title, url));
-            Toast.makeText(activity, "Link copied", Toast.LENGTH_SHORT).show();
-        }));
-        row.addView(button(activity, "\u2715", text, () -> content.removeView(row)));
+            // Android 13 and later show their own "copied" message.
+            if (Build.VERSION.SDK_INT < 33) {
+                Toast.makeText(activity, "Link copied", Toast.LENGTH_SHORT).show();
+            }
+        });
+        button(activity, row, "mozac_ic_cross_24", "Close", 0, soft,
+                () -> dismiss(content, row));
 
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        params.leftMargin = params.rightMargin = (int) (8 * dp);
+        params.leftMargin = params.rightMargin = (int) (12 * dp);
         content.addView(row, params);
+        row.setAlpha(0);
+        row.setTranslationY(32 * dp);
+        row.animate().alpha(1).translationY(0).setDuration(300)
+                .setInterpolator(Motion.EASE).start();
         return row;
+    }
+
+    private static GradientDrawable circle(int color) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setShape(GradientDrawable.OVAL);
+        shape.setColor(color);
+        return shape;
     }
 
     private static TextView line(Context context, String value, int size, int color) {
@@ -153,15 +200,23 @@ public final class ShareRow {
         return view;
     }
 
-    private static View button(Context context, String label, int color, Runnable action) {
-        float dp = context.getResources().getDisplayMetrics().density;
-        TextView view = line(context, label, 14, color);
-        view.setGravity(Gravity.CENTER);
-        view.setMinWidth((int) (44 * dp));
-        view.setMinHeight((int) (44 * dp));
-        view.setPadding((int) (6 * dp), 0, (int) (6 * dp), 0);
+    /** A 48 dp touch target with a 40 dp circle, using one of Firefox's own icons. */
+    private static void button(Activity activity, LinearLayout row, String icon, String label,
+            int back, int color, Runnable action) {
+        float dp = activity.getResources().getDisplayMetrics().density;
+        ImageView view = new ImageView(activity);
+        int id = activity.getResources()
+                .getIdentifier(icon, "drawable", activity.getPackageName());
+        if (id != 0) view.setImageDrawable(activity.getDrawable(id).mutate());
+        view.setColorFilter(color);
+        view.setContentDescription(label);
+        view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        int inset = (int) (4 * dp), pad = (int) (14 * dp);
+        view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33888888),
+                new InsetDrawable(circle(back), inset), new InsetDrawable(circle(-1), inset)));
+        view.setPadding(pad, pad, pad, pad);
         view.setOnClickListener(v -> action.run());
-        return view;
+        row.addView(view, new LinearLayout.LayoutParams((int) (48 * dp), (int) (48 * dp)));
     }
 
     /**

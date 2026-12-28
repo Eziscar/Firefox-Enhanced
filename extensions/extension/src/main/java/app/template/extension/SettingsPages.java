@@ -37,6 +37,8 @@ public final class SettingsPages {
     public static void attach(Object fragment, View view) {
         if (!PAGES.containsKey(fragment)) {
             PAGES.put(fragment, pending);
+            // These two open without Firefox's own slide, so move them in here.
+            if (!pending.isEmpty()) Motion.enter(view);
             pending = "";
         }
         // Firefox fills this screen in over time, and shows groups again as settings change.
