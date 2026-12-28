@@ -77,7 +77,9 @@ public final class LoadingBar {
     static void draw(Canvas canvas, float x, float y, float w, float r, boolean top, int color) {
         if (!active || value <= 0 || w <= 0) return;
         int faded = (color & 0x00FFFFFF) | (Math.max(0, (int) (alpha * 255)) << 24);
-        if (style == 2) {
+        if (style == 3) {
+            inside(canvas, box, faded, thickness, shown);
+        } else if (style == 2) {
             around(canvas, box, faded, thickness, shown);
         } else if (style == 1) {
             line(canvas, x, y, w, r, top, faded, 0, thickness, shown);
@@ -111,6 +113,22 @@ public final class LoadingBar {
             path.arcTo(new RectF(x + w - d, edge - d, x + w, edge), 90, -90);
         }
         stroke(canvas, path, color, Math.abs(thick), percent);
+    }
+
+    /** Along the bottom of the address box, cut to its rounded shape. */
+    static void inside(Canvas canvas, RectF area, int color, float thick, float percent) {
+        if (area.isEmpty()) return;
+        float dp = Resources.getSystem().getDisplayMetrics().density;
+        float r = area.height() / 2;
+        Path shape = new Path();
+        shape.addRoundRect(area, r, r, Path.Direction.CW);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(color);
+        canvas.save();
+        canvas.clipPath(shape);
+        canvas.drawRect(area.left, area.bottom - thick * dp,
+                area.left + area.width() * percent / 100f, area.bottom, paint);
+        canvas.restore();
     }
 
     /** Two halves around the address box, both running from left to right. */

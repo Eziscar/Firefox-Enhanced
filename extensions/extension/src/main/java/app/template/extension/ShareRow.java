@@ -7,7 +7,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Rect;
 import android.content.res.ColorStateList;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.shapes.PathShape;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
@@ -42,6 +48,11 @@ public final class ShareRow {
 
     /** True while the address bar is being typed in. */
     static boolean editing(Activity activity, View root) {
+        // Firefox's own state stays in edit mode after the keyboard is closed.
+        if (Boolean.TRUE.equals(Motion.searching())) {
+            View bar = FirefoxMods.find(activity, root, "composable_toolbar");
+            if (bar != null && bar.isShown()) return true;
+        }
         View focus = Weather.typing(root) ? root.findFocus() : null;
         // Typing on a website or in an ordinary text field is not editing the address.
         boolean editing = focus != null && !(focus instanceof EditText) && !web(focus);
@@ -156,12 +167,12 @@ public final class ShareRow {
         words.addView(line(activity, url, 13, soft));
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
 
-        button(activity, row, "mozac_ic_share_android_24", "Share", tonal, onTonal, () -> {
+        button(activity, row, icon(activity, "mozac_ic_share_android_24"), "Share", tonal, onTonal, () -> {
             Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_TEXT, url).putExtra(Intent.EXTRA_SUBJECT, title);
             activity.startActivity(Intent.createChooser(send, null));
         });
-        button(activity, row, "mozac_ic_clipboard_24", "Copy link", tonal, onTonal, () -> {
+        button(activity, row, copyIcon(dp), "Copy link", tonal, onTonal, () -> {
             ClipboardManager clipboard =
                     (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
             clipboard.setPrimaryClip(ClipData.newPlainText(title, url));
@@ -170,7 +181,7 @@ public final class ShareRow {
                 Toast.makeText(activity, "Link copied", Toast.LENGTH_SHORT).show();
             }
         });
-        button(activity, row, "mozac_ic_cross_24", "Close", 0, soft,
+        button(activity, row, closeIcon(dp), "Close", 0, soft,
                 () -> dismiss(content, row));
 
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
@@ -200,14 +211,52 @@ public final class ShareRow {
         return view;
     }
 
+    private static Drawable icon(Activity activity, String name) {
+        int id = activity.getResources()
+                .getIdentifier(name, "drawable", activity.getPackageName());
+        return id == 0 ? null : activity.getDrawable(id).mutate();
+    }
+
+    /** Drawn here: Firefox builds don't all carry the same icons. */
+    private static Drawable copyIcon(float dp) {
+        Path path = new Path();
+        path.addRoundRect(new RectF(8, 8, 20, 21), 2, 2, Path.Direction.CW);
+        path.moveTo(16, 4);
+        path.lineTo(6, 4);
+        path.quadTo(4, 4, 4, 6);
+        path.lineTo(4, 17);
+        return strokes(path, dp);
+    }
+
+    private static Drawable closeIcon(float dp) {
+        Path path = new Path();
+        path.moveTo(6, 6);
+        path.lineTo(18, 18);
+        path.moveTo(18, 6);
+        path.lineTo(6, 18);
+        return strokes(path, dp);
+    }
+
+    /** An icon from a path on a 24 by 24 grid. */
+    private static Drawable strokes(Path path, float dp) {
+        ShapeDrawable drawable = new ShapeDrawable(new PathShape(path, 24, 24));
+        drawable.getPaint().setStyle(Paint.Style.STROKE);
+        // The path is scaled with the shape, so the width is in grid units.
+        drawable.getPaint().setStrokeWidth(2);
+        drawable.getPaint().setStrokeCap(Paint.Cap.ROUND);
+        drawable.getPaint().setAntiAlias(true);
+        drawable.getPaint().setColor(0xFFFFFFFF);
+        drawable.setIntrinsicWidth((int) (20 * dp));
+        drawable.setIntrinsicHeight((int) (20 * dp));
+        return drawable;
+    }
+
     /** A 48 dp touch target with a 40 dp circle, using one of Firefox's own icons. */
-    private static void button(Activity activity, LinearLayout row, String icon, String label,
+    private static void button(Activity activity, LinearLayout row, Drawable icon, String label,
             int back, int color, Runnable action) {
         float dp = activity.getResources().getDisplayMetrics().density;
         ImageView view = new ImageView(activity);
-        int id = activity.getResources()
-                .getIdentifier(icon, "drawable", activity.getPackageName());
-        if (id != 0) view.setImageDrawable(activity.getDrawable(id).mutate());
+        view.setImageDrawable(icon);
         view.setColorFilter(color);
         view.setContentDescription(label);
         view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);

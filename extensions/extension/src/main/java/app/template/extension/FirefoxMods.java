@@ -271,9 +271,8 @@ public final class FirefoxMods {
         int level = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).getInt(SPACING, 1);
         boolean night = (activity.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        int color = themed(activity, android.R.color.system_neutral1_800, 0xFF2B2A33);
+        int color = Cards.color(activity);
         // Light mode: white cards on a tinted page, like the homepage menu.
-        if (!night) color = 0xFFFFFFFF;
 
         for (int i = 0; i < rows.length; i++) {
             View row = rows[i];
@@ -599,7 +598,8 @@ public final class FirefoxMods {
     /** Without this, an empty navigation bar rides up on top of the keyboard. */
     private static boolean hideForKeyboard(Activity activity, View root, View bar) {
         // Never hide a bar that holds the address box, or typing would be impossible.
-        boolean hide = Weather.typing(root) && find(activity, bar, "composable_toolbar") == null;
+        boolean hide = (Weather.typing(root) || ShareRow.editing(activity, root))
+                && find(activity, bar, "composable_toolbar") == null;
         if (hide) {
             if (bar.getVisibility() == View.VISIBLE) {
                 HIDDEN.put(bar, true);
@@ -771,7 +771,7 @@ public final class FirefoxMods {
      * The color Firefox's own menu, menu editor and app icon screen are drawn on. Read from
      * Firefox's resources, so it follows Material You, a picked palette and the plain theme.
      */
-    private static int surface(Context context) {
+    static int surface(Context context) {
         if (surfaceId == 0) {
             surfaceId = context.getResources()
                     .getIdentifier("fx_mobile_surface", "color", context.getPackageName());
@@ -875,7 +875,7 @@ public final class FirefoxMods {
         LoadingBar.active = true;
         LoadingBar.style = prefs.getInt(PROGRESS, 0);
         LoadingBar.thickness = prefs.getInt(PROGRESS_WIDTH, LoadingBar.style == 0 ? 30 : 20) / 10f;
-        if (LoadingBar.style == 2 && LoadingBar.value > 0) {
+        if (LoadingBar.style >= 2 && LoadingBar.value > 0) {
             RectF box = SearchWidget.addressBox(bar, LoadingBar.load);
             box.offset(place[0], place[1]);
             LoadingBar.box.set(box);
@@ -995,6 +995,7 @@ public final class FirefoxMods {
             RectF box = new RectF(24 * dp, 7 * dp, w - 24 * dp, top - 5 * dp);
             canvas.drawRoundRect(box, 14 * dp, 14 * dp, paint);
             if (progress == 2) LoadingBar.around(canvas, box, line, thick, 60);
+            if (progress == 3) LoadingBar.inside(canvas, box, line, thick, 60);
 
             // Navigation bar.
             int shape = prefs.getInt(SHAPE, 0);
@@ -1233,7 +1234,8 @@ public final class FirefoxMods {
             } else if (key.equals(PROGRESS)) {
                 title = "Loading bar";
                 names = new String[] {"Default, under the corners",
-                        "Thin line, follows the corners", "Around the address bar"};
+                        "Thin line, follows the corners", "Around the address bar",
+                        "Inside the address bar, like DuckDuckGo"};
             } else if (key.equals(SCROLL)) {
                 title = "When scrolling";
                 names = new String[] {"Keep the address bar", "Hide it completely",

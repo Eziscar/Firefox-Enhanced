@@ -5,12 +5,18 @@ import android.app.Activity;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.ViewGroup;
+import android.view.Window;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import android.view.animation.Interpolator;
 import android.view.animation.PathInterpolator;
 
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.util.WeakHashMap;
 
 /** The app's movement: toolbars sliding away and back, and pages opening. */
@@ -27,13 +33,15 @@ public final class Motion {
     /** Called from HomeActivity.onCreate. */
     public static void install(Activity activity) {
         Cards.remember(activity);
+        taps(activity);
         new Handler(Looper.getMainLooper()).post(() -> {
             View root = activity.getWindow().getDecorView();
             ViewTreeObserver observer = root.getViewTreeObserver();
             WeakReference<ViewTreeObserver.OnPreDrawListener> old = WATCHING.get(root);
             if (old != null && old.get() != null) observer.removeOnPreDrawListener(old.get());
             ViewTreeObserver.OnPreDrawListener watch = new ViewTreeObserver.OnPreDrawListener() {
-                private boolean onHome, started;
+                private boolean onHome, started, typing, fromHome;
+                private long flight;
                 private long edited;
                 private int load;
 
@@ -45,7 +53,21 @@ public final class Motion {
                     boolean homeNow = home != null && home.isShown();
                     boolean browsing = !homeNow && web != null && web.isShown();
                     long now = SystemClock.uptimeMillis();
-                    if (ShareRow.editing(activity, root)) edited = now;
+                    boolean editing = ShareRow.editing(activity, root);
+                    if (editing) edited = now;
+                    // The homepage's search box was just tapped: carry it up to the top.
+                    if (editing && !typing && fromHome && now - tappedAt < 1500) flight = now;
+                    typing = editing;
+                    if (!editing) fromHome = homeNow;
+                    if (flight != 0) {
+                        View bar = FirefoxMods.find(activity, root, "composable_toolbar");
+                        if (!editing || now - flight > 600) {
+                            flight = 0;
+                        } else if (bar != null && bar.getHeight() > 0) {
+                            flight = 0;
+                            SearchFlight.start(activity, (ViewGroup) root, bar, tappedY);
+                        }
+                    }
                     // Opened from the homepage, or a new address was just entered.
                     boolean entered = LoadingBar.load != load && now - edited < 1500;
                     if (browsing && started && (onHome || entered)) rise(web);
@@ -60,6 +82,128 @@ public final class Motion {
             observer.addOnPreDrawListener(watch);
             WATCHING.put(root, new WeakReference<>(watch));
         });
+    }
+
+    private static float tappedY;
+    private static long tappedAt;
+    private static final WeakHashMap<Window, Boolean> TAPS = new WeakHashMap<>();
+
+    /** Remembers where the screen was last tapped, without changing what the tap does. */
+    private static void taps(Activity activity) {
+        Window window = activity.getWindow();
+        Window.Callback real = window.getCallback();
+        if (real == null || TAPS.put(window, true) != null) return;
+        window.setCallback((Window.Callback) Proxy.newProxyInstance(
+                Motion.class.getClassLoader(), new Class<?>[] {Window.Callback.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("dispatchTouchEvent")) {
+                        MotionEvent event = (MotionEvent) args[0];
+                        if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                            tappedY = event.getRawY();
+                            tappedAt = SystemClock.uptimeMillis();
+                        }
+                    }
+                    try {
+                        return method.invoke(real, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                }));
+    }
+
+    private static Object toolbarState;
+
+    /** Called for every new state of Firefox's address bar. */
+    public static void toolbar(Object state) {
+        toolbarState = state;
+    }
+
+    /** Whether the address bar is in edit mode, or null if that is unknown. */
+    static Boolean searching() {
+        if (toolbarState == null) return null;
+        try {
+            for (Field field : toolbarState.getClass().getDeclaredFields()) {
+                if (!field.getType().isEnum()) continue;
+                field.setAccessible(true);
+                Object mode = field.get(toolbarState);
+                if (mode == null) continue;
+                String name = ((Enum<?>) mode).name();
+                if (name.equals("EDIT")) return true;
+                if (name.equals("DISPLAY")) return false;
+            }
+        } catch (Exception e) {
+            android.util.Log.w("FirefoxMods", "Could not read the address bar's state", e);
+        }
+        return null;
+    }
+
+    private static final class Slide {
+        ValueAnimator running;
+        float pull, target;
+    }
+
+    private static final WeakHashMap<View, Slide> SLIDES = new WeakHashMap<>();
+    private static final Interpolator GLIDE = new PathInterpolator(0.4f, 0f, 0.2f, 1f);
+
+    public static void scrollTop(View bar, float delta, ValueAnimator theirs) {
+        scroll(bar, delta, -bar.getHeight(), theirs);
+    }
+
+    public static void scrollBottom(View bar, float delta, ValueAnimator theirs) {
+        scroll(bar, delta, bar.getHeight(), theirs);
+    }
+
+    public static void settleTop(View bar, ValueAnimator theirs) {
+        settle(bar, -bar.getHeight(), theirs);
+    }
+
+    public static void settleBottom(View bar, ValueAnimator theirs) {
+        settle(bar, bar.getHeight(), theirs);
+    }
+
+    /**
+     * Firefox moves a bar pixel for pixel with the finger, so a flick makes it vanish. Here a
+     * scroll only picks the direction, and the bar glides the whole way at its own pace.
+     */
+    private static void scroll(View bar, float delta, float hidden, ValueAnimator theirs) {
+        if (hidden == 0 || delta == 0) return;
+        Slide slide = slide(bar);
+        slide.pull = slide.pull * delta > 0 ? slide.pull + delta : delta;
+        if (Math.abs(slide.pull) < 10 * bar.getResources().getDisplayMetrics().density) return;
+        glide(bar, slide, delta > 0 ? hidden : 0, theirs);
+    }
+
+    /** The finger lifted: finish anything left half way. */
+    private static void settle(View bar, float hidden, ValueAnimator theirs) {
+        Slide slide = slide(bar);
+        slide.pull = 0;
+        if (slide.running != null && slide.running.isRunning()) return;
+        float now = bar.getTranslationY();
+        glide(bar, slide, Math.abs(now) >= Math.abs(hidden) / 2 ? hidden : 0, theirs);
+    }
+
+    private static Slide slide(View bar) {
+        Slide slide = SLIDES.get(bar);
+        if (slide == null) SLIDES.put(bar, slide = new Slide());
+        return slide;
+    }
+
+    private static void glide(View bar, Slide slide, float target, ValueAnimator theirs) {
+        boolean running = slide.running != null && slide.running.isRunning();
+        if (running ? slide.target == target : bar.getTranslationY() == target) return;
+        if (running) slide.running.cancel();
+        theirs.cancel();
+        slide.target = target;
+        ValueAnimator animator = ValueAnimator.ofFloat(bar.getTranslationY(), target);
+        animator.setDuration(450);
+        animator.setInterpolator(GLIDE);
+        animator.addUpdateListener(a -> {
+            // Firefox showing or hiding the bar itself comes first.
+            if (theirs.isStarted()) a.cancel();
+            else bar.setTranslationY((float) a.getAnimatedValue());
+        });
+        slide.running = animator;
+        animator.start();
     }
 
     /** Only moved, never faded or scaled: the web page is drawn on its own surface. */
@@ -81,7 +225,7 @@ public final class Motion {
 
     /** Firefox's own animator for hiding and showing both bars: 150 ms is abrupt. */
     public static void bars(ValueAnimator animator) {
-        animator.setInterpolator(EASE);
-        animator.setDuration(320);
+        animator.setInterpolator(GLIDE);
+        animator.setDuration(450);
     }
 }

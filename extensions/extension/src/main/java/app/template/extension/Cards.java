@@ -2,6 +2,7 @@ package app.template.extension;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Color;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
@@ -33,9 +34,18 @@ public final class Cards {
         return "";
     }
 
+    /** The color of the cards in Firefox's menu: one small step up from its background. */
     static int color(Context context) {
         if (!Reflect.night(context)) return 0xFFFFFFFF;
-        return FirefoxMods.themed(context, android.R.color.system_neutral1_800, 0xFF2B2A33);
+        Activity activity = current.get();
+        if (activity != null && Backdrop.secret(activity)) {
+            int id = context.getResources().getIdentifier("fx_mobile_private_surface_container",
+                    "color", context.getPackageName());
+            if (id != 0) return context.getColor(id);
+        }
+        int back = FirefoxMods.surface(context);
+        return Color.rgb(Math.min(255, Color.red(back) + 12),
+                Math.min(255, Color.green(back) + 11), Math.min(255, Color.blue(back) + 14));
     }
 
     /** Called with the groups about to be listed. */
@@ -73,7 +83,7 @@ public final class Cards {
         if (activity == null) return modifier;
         try {
             if (pad == null) load(modifier.getClass().getClassLoader());
-            int color = Backdrop.secret(activity) ? 0x1FFFFFFF : color(activity);
+            int color = color(activity);
             Object outline = shape.invoke(null, top, top, bottom, bottom, 0);
             Object made = pad.invoke(null, modifier, 12f, above, 12f, below);
             made = clip.invoke(null, made, outline);
