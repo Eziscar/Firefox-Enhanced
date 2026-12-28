@@ -1,6 +1,5 @@
-# 👋🧩 Morphe Patches template
-
-Template repository for Morphe Patches.
+# Firefox-Enhanced
+A modified version of Firefox made for mostly personal use.
 
 ## ❓ About
 
@@ -10,9 +9,9 @@ Patches for apps I like.
 
 ### How to use these patches
 
-Click the button below, or manually add this repo url to Morphe Manager: https://github.com/xyz-user/xyz-patches
+Click the button below, or manually add this repo url to Morphe Manager: https://github.com/Eziscar/Firefox-Enhanced
 
-<a href="https://morphe.software/add-source?github=xyz-user/xyz-patches">
+<a href="https://morphe.software/add-source?github=Eziscar/Firefox-Enhanced">
   <img src=".github/assets/add-to-morphe.svg" alt="Add to Morphe" height="48">
 </a>
 
