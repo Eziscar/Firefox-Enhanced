@@ -6,6 +6,25 @@ import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.SupportedAbi
 
 object Constants {
+    val APP_FIREFOX = Compatibility(
+        name = "Firefox",
+        packageName = "org.mozilla.firefox",
+        apkFileType = ApkFileType.APK,
+        appIconColor = 0xFF7139,
+        targets = listOf(
+            AppTarget(version = "162.0.3", isExperimental = true),
+            AppTarget(version = "161.0.1", isExperimental = true),
+        ),
+    )
+
+    val APP_NIGHTLY = Compatibility(
+        name = "Firefox Nightly",
+        packageName = "org.mozilla.fenix",
+        apkFileType = ApkFileType.APK,
+        appIconColor = 0xFF7139,
+        targets = listOf(AppTarget(version = null, isExperimental = true)),
+    )
+
     val COMPATIBILITY_EXAMPLE = Compatibility(
         name = "XYZ app", // App name as it appears in the Android launcher.
         packageName = "com.example.app",
