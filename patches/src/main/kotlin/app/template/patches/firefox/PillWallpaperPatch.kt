@@ -224,7 +224,16 @@ val pillAndWallpaperPatch = patch(
     description = "Floating navigation bar while browsing, with options inside Customize and Homepage settings. Also enables menu customization.",
     default = true,
 ) {
-    compatibleWith(FIREFOX_UI)
+    compatibleWith(
+        FIREFOX_UI,
+        Compatibility(
+            name = "Firefox Nightly",
+            packageName = "org.mozilla.fenix",
+            apkFileType = ApkFileType.APK,
+            appIconColor = 0xFF7139,
+            targets = listOf(AppTarget(version = null, isExperimental = true)),
+        ),
+    )
 
     extendWith("extensions/extension.mpe")
 
@@ -340,19 +349,6 @@ val pillAndWallpaperPatch = patch(
             }
             pages.addRow(xml, "spacing", "Spacing", "Compact, cozy, normal, comfortable or spacious")
             xml.documentElement.appendChild(pages)
-        }
-
-        // Pages open in place, with no sliding.
-        val slides = listDecodableFiles("res/**").filter {
-            it.startsWith("res/anim") && it.substringAfterLast('/').substringBefore('.') in
-                setOf("slide_in_left", "slide_in_right", "slide_out_left", "slide_out_right")
-        }
-        if (slides.isEmpty()) throw PatchException("Slide animations not found.")
-        slides.forEach {
-            resourceFile(it).writeText(
-                """<alpha xmlns:android="http://schemas.android.com/apk/res/android" """ +
-                    """android:duration="0" android:fromAlpha="1.0" android:toAlpha="1.0" />""",
-            )
         }
 
         // Hide Sync Debug. The row stays for Firefox's code, but takes no space.
