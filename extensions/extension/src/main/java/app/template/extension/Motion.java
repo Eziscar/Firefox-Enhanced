@@ -40,7 +40,7 @@ public final class Motion {
             WeakReference<ViewTreeObserver.OnPreDrawListener> old = WATCHING.get(root);
             if (old != null && old.get() != null) observer.removeOnPreDrawListener(old.get());
             ViewTreeObserver.OnPreDrawListener watch = new ViewTreeObserver.OnPreDrawListener() {
-                private boolean onHome, started, typing, fromHome;
+                private boolean onHome, started, typing, fromHome, inSettings;
                 private long flight;
                 private long edited;
                 private int load;
@@ -54,6 +54,13 @@ public final class Motion {
                     boolean browsing = !homeNow && web != null && web.isShown();
                     long now = SystemClock.uptimeMillis();
                     boolean editing = ShareRow.editing(activity, root);
+                    // Settings opened from the menu arrive without any movement of their own.
+                    View settings = root.findViewById(android.R.id.list_container);
+                    boolean settingsNow = settings != null && settings.isShown();
+                    if (settingsNow && !inSettings) enter(settings);
+                    inSettings = settingsNow;
+                    // A tab swipe has already moved the page into place.
+                    boolean swiped = now - TabSwipe.lastSeen < 700;
                     if (editing) edited = now;
                     // The homepage's search box was just tapped: carry it up to the top.
                     if (editing && !typing && fromHome && now - tappedAt < 1500) flight = now;
@@ -70,7 +77,8 @@ public final class Motion {
                     }
                     // Opened from the homepage, or a new address was just entered.
                     boolean entered = LoadingBar.load != load && now - edited < 1500;
-                    if (browsing && started && (onHome || entered)) rise(web);
+                    if (browsing && started && !swiped && (onHome || entered)) rise(web);
+                    if (homeNow && started && !onHome && !swiped && !editing) appear(home);
                     if (browsing || homeNow) {
                         onHome = homeNow;
                         started = true;
@@ -80,8 +88,31 @@ public final class Motion {
                 }
             };
             observer.addOnPreDrawListener(watch);
+            // A new tab opened while already on the homepage changes no views.
+            replay = () -> {
+                View home = FirefoxMods.find(activity, root, "homepageView");
+                if (home != null && home.isShown() && home.getAlpha() == 1) appear(home);
+            };
             WATCHING.put(root, new WeakReference<>(watch));
         });
+    }
+
+    private static Runnable replay;
+
+    static void newTab() {
+        if (replay != null) new Handler(Looper.getMainLooper()).postDelayed(replay, 40);
+    }
+
+    /** A new tab grows gently into place. */
+    private static void appear(View view) {
+        float dp = view.getResources().getDisplayMetrics().density;
+        view.animate().cancel();
+        view.setAlpha(0);
+        view.setScaleX(0.94f);
+        view.setScaleY(0.94f);
+        view.setTranslationY(20 * dp);
+        view.animate().alpha(1).scaleX(1).scaleY(1).translationY(0).setDuration(PAGE_MS)
+                .setInterpolator(EASE).start();
     }
 
     private static float tappedY;

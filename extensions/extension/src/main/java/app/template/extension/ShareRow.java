@@ -39,7 +39,7 @@ public final class ShareRow {
 
     private static final String TAG = "fxmods_share_row";
     private static boolean wasEditing;
-    private static volatile Object state;
+    static volatile Object state;
 
     /** Called by the patch each time Firefox makes a new browser state. */
     public static void state(Object made) {

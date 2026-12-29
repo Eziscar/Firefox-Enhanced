@@ -4,42 +4,163 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.SharedPreferences;
 import android.graphics.*;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Swiping between tabs: the incoming page wears the same bars as the current one. */
 public final class TabSwipe {
     private TabSwipe() {}
 
+    /** When a swipe was last on screen, so other animations don't replay after it. */
+    static long lastSeen;
+
+    /** The bars as last seen on a website (false) and on the homepage (true). */
+    private static final Map<Boolean, List<Shot>> SEEN = new HashMap<>();
+    private static long shotAt;
+
     /** Called from HomeActivity.onCreate. */
     public static void install(Activity activity) {
         new Handler(Looper.getMainLooper()).post(() -> {
             View root = activity.getWindow().getDecorView();
+            SEEN.clear();
             final View[] preview = new View[1];
             final Cover[] cover = new Cover[1];
+            final Gap gap = new Gap(activity, root);
             root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
                 if (preview[0] == null || !preview[0].isAttachedToWindow()) preview[0] = find(root);
             });
             root.getViewTreeObserver().addOnPreDrawListener(() -> {
                 View page = preview[0];
-                if (page == null) return true;
-                boolean shown = page.getVisibility() == View.VISIBLE && page.getWidth() > 0;
-                if (shown && cover[0] == null) {
-                    cover[0] = new Cover(activity, root, page);
-                    page.setForeground(cover[0]);
-                } else if (!shown && cover[0] != null) {
-                    page.setForeground(null);
-                    cover[0] = null;
+                boolean shown = page != null && page.getVisibility() == View.VISIBLE
+                        && page.getWidth() > 0;
+                if (shown) {
+                    lastSeen = SystemClock.uptimeMillis();
+                    int[] at = new int[2];
+                    page.getLocationInWindow(at);
+                    if (cover[0] == null && at[0] != 0) {
+                        cover[0] = new Cover(activity, root, page, at[0] > 0 ? 1 : -1);
+                        page.setForeground(cover[0]);
+                        gap.surface(FirefoxMods.surfaceOf(activity));
+                        root.getOverlay().add(gap);
+                    }
+                    if (cover[0] != null) gap.follow(at[0], page.getWidth());
+                } else {
+                    if (cover[0] != null) {
+                        if (page != null) page.setForeground(null);
+                        root.getOverlay().remove(gap);
+                        cover[0] = null;
+                    }
+                    remember(activity, root);
                 }
                 return true;
             });
         });
+    }
+
+    private static boolean onHome(Activity activity, View root) {
+        View home = FirefoxMods.find(activity, root, "homepageView");
+        return home != null && home.isShown();
+    }
+
+    /** Keeps a picture of resting bars, at most every second and a half. */
+    private static void remember(Activity activity, View root) {
+        long now = SystemClock.uptimeMillis();
+        if (now - shotAt < 1500 || now - lastSeen < 800) return;
+        shotAt = now;
+        root.postDelayed(() -> {
+            if (activity.isDestroyed() || ShareRow.editing(activity, root)) return;
+            boolean home = onHome(activity, root);
+            View web = FirefoxMods.find(activity, root, "swipeRefresh");
+            if (!home && (web == null || !web.isShown())) return;
+            List<Shot> shots = shoot(activity, root, true);
+            if (shots != null && !shots.isEmpty()) SEEN.put(home, shots);
+        }, 300);
+    }
+
+    private static final class Shot {
+        Bitmap picture;
+        float x, y, round;
+        RectF address;
+        int pill;
+    }
+
+    /** Pictures of the bars on screen; null if they must be at rest and are moving. */
+    private static List<Shot> shoot(Activity activity, View root, boolean atRest) {
+        float dp = activity.getResources().getDisplayMetrics().density;
+        List<Shot> shots = new ArrayList<>();
+        for (String name : new String[] {"navigation_bar", "composable_toolbar"}) {
+            View bar = FirefoxMods.find(activity, root, name);
+            if (bar == null || !bar.isShown() || bar.getWidth() == 0 || bar.getHeight() == 0) {
+                continue;
+            }
+            int[] at = resting(bar), live = new int[2];
+            bar.getLocationInWindow(live);
+            if (atRest && (live[0] != at[0] || bar.getTranslationY() != 0)) return null;
+            Shot shot = new Shot();
+            try {
+                shot.picture = Bitmap.createBitmap(bar.getWidth(), bar.getHeight(),
+                        Bitmap.Config.ARGB_8888);
+                bar.draw(new Canvas(shot.picture));
+            } catch (RuntimeException e) {
+                android.util.Log.w("FirefoxMods", "Could not copy a bar", e);
+                continue; // Leave Firefox's own.
+            }
+            shot.x = at[0];
+            shot.y = at[1];
+            Outline outline = new Outline();
+            if (bar.getClipToOutline() && bar.getOutlineProvider() != null) {
+                bar.getOutlineProvider().getOutline(bar, outline);
+            }
+            shot.round = Math.max(0, outline.getRadius());
+            if (name.equals("composable_toolbar")) {
+                // The address belongs to the current tab, so show an empty pill.
+                shot.address = SearchWidget.addressBox(bar, LoadingBar.load);
+                int px = (int) (shot.address.left + 6 * dp), py = (int) shot.address.centerY();
+                shot.pill = shot.picture.getPixel(
+                        Math.max(0, Math.min(shot.picture.getWidth() - 1, px)),
+                        Math.max(0, Math.min(shot.picture.getHeight() - 1, py)));
+            }
+            shots.add(shot);
+        }
+        return shots;
+    }
+
+    /** Covers both edges of the gap between the pages, where hairlines showed. */
+    private static final class Gap extends ColorDrawable {
+        private final View root;
+        private final int size, lap;
+
+        Gap(Activity activity, View root) {
+            this.root = root;
+            float dp = activity.getResources().getDisplayMetrics().density;
+            int id = activity.getResources().getIdentifier(
+                    "browser_fragment_gesture_preview_offset", "dimen", activity.getPackageName());
+            size = id == 0 ? (int) (14 * dp) : activity.getResources().getDimensionPixelSize(id);
+            lap = Math.max(3, (int) (1.5f * dp));
+        }
+
+        void surface(int color) {
+            setColor(color);
+        }
+
+        void follow(int x, int width) {
+            WindowInsets insets = root.getRootWindowInsets();
+            int top = insets == null ? 0 : insets.getStableInsetTop();
+            int bottom = root.getHeight() - (insets == null ? 0 : insets.getStableInsetBottom());
+            int left = x > 0 ? x - size : x + width;
+            setBounds(left - lap, top, left + size + lap, bottom);
+        }
     }
 
     private static View find(View view) {
@@ -77,44 +198,26 @@ public final class TabSwipe {
         private final List<Runnable> parts = new ArrayList<>();
         private Canvas canvas;
 
-        Cover(Activity activity, View root, View page) {
+        Cover(Activity activity, View root, View page, int step) {
             SharedPreferences mods = activity.getSharedPreferences("firefox_mods", 0);
             float dp = activity.getResources().getDisplayMetrics().density;
             int surface = FirefoxMods.surfaceOf(activity);
             int[] base = resting(page);
-            for (String name : new String[] {"navigation_bar", "composable_toolbar"}) {
-                View bar = FirefoxMods.find(activity, root, name);
-                if (bar == null || !bar.isShown() || bar.getWidth() == 0 || bar.getHeight() == 0) {
-                    continue;
-                }
-                Bitmap picture;
-                try {
-                    picture = Bitmap.createBitmap(bar.getWidth(), bar.getHeight(),
-                            Bitmap.Config.ARGB_8888);
-                    bar.draw(new Canvas(picture));
-                } catch (RuntimeException e) {
-                    android.util.Log.w("FirefoxMods", "Could not copy a bar", e);
-                    continue; // Leave Firefox's own.
-                }
-                int[] at = resting(bar);
-                float x = at[0] - base[0], y = at[1] - base[1];
+            boolean here = onHome(activity, root);
+            Tabs.Tab next = Tabs.neighbor(step);
+            boolean there = next == null ? here : next.home();
+            // The other kind of page has different bars: use the ones last seen there.
+            List<Shot> shots = here == there ? null : SEEN.get(there);
+            if (shots == null) shots = shoot(activity, root, false);
+            for (Shot shot : shots) {
+                Bitmap picture = shot.picture;
+                float x = shot.x - base[0], y = shot.y - base[1];
                 boolean top = y < page.getHeight() / 2f;
-                Outline outline = new Outline();
-                if (bar.getClipToOutline() && bar.getOutlineProvider() != null) {
-                    bar.getOutlineProvider().getOutline(bar, outline);
-                }
-                float round = Math.max(0, outline.getRadius());
-                RectF box = null;
-                int pill = 0;
-                if (name.equals("composable_toolbar")) {
-                    // The address belongs to the current tab, so show an empty pill.
-                    box = SearchWidget.addressBox(bar, LoadingBar.load);
-                    int px = Math.min(picture.getWidth() - 1, (int) (box.left + 6 * dp));
-                    int py = Math.min(picture.getHeight() - 1, (int) box.centerY());
-                    pill = picture.getPixel(Math.max(0, px), Math.max(0, py));
-                    box.offset(x, y);
-                }
-                RectF place = new RectF(x, y, x + bar.getWidth(), y + bar.getHeight());
+                float round = shot.round;
+                RectF box = shot.address == null ? null : new RectF(shot.address);
+                if (box != null) box.offset(x, y);
+                int pill = shot.pill;
+                RectF place = new RectF(x, y, x + picture.getWidth(), y + picture.getHeight());
                 float curve = top && box != null && mods.getInt("corner_style", 1) == 1
                         ? mods.getInt("corners", 24) * dp : 0;
                 RectF address = box;

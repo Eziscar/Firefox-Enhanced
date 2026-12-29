@@ -69,6 +69,8 @@ public final class Sidebar {
     private String folder;
     private final List<View> group = new ArrayList<>();
     private LinearLayout head, back, foot;
+    private View addPage, viewAll;
+    private String shownPage = "";
     private TextView title;
     private int onPrimary, soft;
     private int surface, primary, header, rowColor, text, onTonal;
@@ -435,11 +437,15 @@ public final class Sidebar {
         WindowInsets insets = root.getRootWindowInsets();
         int top = insets == null ? 0 : insets.getStableInsetTop();
         int bottom = insets == null ? 0 : insets.getStableInsetBottom();
+        boolean underBar = false;
         View toolbar = FirefoxMods.find(activity, root, "composable_toolbar");
         if (toolbar != null && toolbar.isShown()) {
             int[] at = new int[2];
             toolbar.getLocationInWindow(at);
-            if (at[1] < root.getHeight() / 2) top = at[1] + toolbar.getHeight();
+            if (at[1] < root.getHeight() / 2) {
+                top = at[1] + toolbar.getHeight();
+                underBar = true;
+            }
             else bottom = root.getHeight() - at[1];
         }
         width = Math.min(px(360), (int) (root.getWidth() * 0.8f));
@@ -473,7 +479,10 @@ public final class Sidebar {
         };
         host.setElevation(16 * dp);
         scrim = new View(activity);
-        scrim.setBackgroundColor(0x66000000);
+        // The dimming follows the page's rounded corners, leaving the bar's curves untouched.
+        GradientDrawable shade = round(0x66000000, 0);
+        if (inward && underBar) shade.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+        scrim.setBackground(shade);
         host.addView(scrim, -1, -1);
 
         panel = new LinearLayout(activity);
@@ -498,6 +507,8 @@ public final class Sidebar {
         }
         host.addView(panel, card);
 
+        // The corner piece reaches under the drawer, so no hairline can show between them.
+        final int lap = px(2);
         flare = new View(activity) {
             private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -506,15 +517,16 @@ public final class Sidebar {
                 paint.setColor(surface);
                 Path path = new Path();
                 path.moveTo(0, 0);
-                path.lineTo(r, 0);
-                path.arcTo(new RectF(0, 0, 2 * r, 2 * r), 270, -90);
+                path.lineTo(r + lap, 0);
+                path.arcTo(new RectF(lap, 0, 2 * r + lap, 2 * r), 270, -90);
+                path.lineTo(0, r);
                 path.close();
                 canvas.drawPath(path, paint);
             }
         };
         if (inward) {
-            FrameLayout.LayoutParams at = new FrameLayout.LayoutParams((int) r, (int) r);
-            at.leftMargin = width;
+            FrameLayout.LayoutParams at = new FrameLayout.LayoutParams((int) r + lap, (int) r);
+            at.leftMargin = width - lap;
             host.addView(flare, at);
         }
 
@@ -572,19 +584,21 @@ public final class Sidebar {
         add.setGravity(Gravity.CENTER);
         add.setBackground(press(round(primary, 26)));
         add.setOnClickListener(v -> addCurrent());
+        addPage = add;
         foot.addView(add, new LinearLayout.LayoutParams(0, px(48), 1));
         View all = round("M7 4h10v16l-5-4l-5 4z", "View all bookmarks", () -> link("urls_bookmarks"));
         View edit = round("M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4", "Customize",
                 () -> open("settings"));
         ((LinearLayout.LayoutParams) all.getLayoutParams()).leftMargin = px(8);
         ((LinearLayout.LayoutParams) edit.getLayoutParams()).leftMargin = px(8);
+        viewAll = all;
         foot.addView(all);
         foot.addView(edit);
         panel.addView(foot);
 
         FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(-1, -1);
         if (!home) {
-            place.topMargin = top;
+            place.topMargin = top - (underBar ? 1 : 0);
             place.bottomMargin = bottom;
         }
         root.addView(host, place);
@@ -671,9 +685,24 @@ public final class Sidebar {
         group.clear();
         String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
         boolean customizing = page != null && query.isEmpty();
+        if (!flag("bookmarks", true)) query = "";
         head.setVisibility(customizing ? View.GONE : View.VISIBLE);
         back.setVisibility(customizing ? View.VISIBLE : View.GONE);
         foot.setVisibility(customizing ? View.GONE : View.VISIBLE);
+        boolean marks = flag("bookmarks", true);
+        if (!marks) folder = null;
+        search.setVisibility(marks ? View.VISIBLE : View.GONE);
+        addPage.setVisibility(marks ? View.VISIBLE : View.INVISIBLE);
+        viewAll.setVisibility(marks ? View.VISIBLE : View.GONE);
+        title.setText(marks ? "Bookmarks" : flag("tabs", true) ? "Tabs" : "Favorites");
+        String now = page + "/" + folder;
+        if (!now.equals(shownPage) && progress == 1) {
+            list.setAlpha(0);
+            list.setTranslationX(24 * dp);
+            list.animate().alpha(1).translationX(0).setDuration(260)
+                    .setInterpolator(Motion.EASE).start();
+        }
+        shownPage = now;
         if (customizing) {
             if ("folders".equals(page)) chooseFolders();
             else settings();
@@ -701,24 +730,77 @@ public final class Sidebar {
                 if (folder.equals(i.parent) && !isHidden(i)) entry(i);
             }
         } else {
-            favorites();
-            section("Folders");
-            if (flag("starred", true)) {
-                row(STAR, "Starred", null, chevron(), () -> { folder = "starred"; render(); });
+            if (flag("favorites", true)) favorites();
+            if (marks) {
+                section("Folders");
+                if (flag("starred", true)) {
+                    row(STAR, "Starred", null, chevron(), () -> { folder = "starred"; render(); });
+                }
+                for (Item i : bookmarks) {
+                    if (i.folder && !isHidden(i) && !duplicate(i)
+                            && (builtIn(i.id) != null || builtIn(i.parent) != null)) entry(i);
+                }
+                if (flag("recent", false)) {
+                    List<Item> recent = new ArrayList<>();
+                    for (Item i : bookmarks) if (!i.folder && !isHidden(i)) recent.add(i);
+                    Collections.sort(recent, (a, b) -> Long.compare(b.added, a.added));
+                    section("Recent");
+                    for (Item i : recent.subList(0, Math.min(8, recent.size()))) link(i);
+                }
             }
-            for (Item i : bookmarks) {
-                if (i.folder && !isHidden(i)
-                        && (builtIn(i.id) != null || builtIn(i.parent) != null)) entry(i);
-            }
-            if (flag("recent", false)) {
-                List<Item> recent = new ArrayList<>();
-                for (Item i : bookmarks) if (!i.folder && !isHidden(i)) recent.add(i);
-                Collections.sort(recent, (a, b) -> Long.compare(b.added, a.added));
-                section("Recent");
-                for (Item i : recent.subList(0, Math.min(8, recent.size()))) link(i);
-            }
+            if (flag("tabs", true)) tabs();
         }
         seal();
+    }
+
+    /** An imported folder with the same name as one of Firefox's own, such as "Other Bookmarks". */
+    private boolean duplicate(Item item) {
+        if (builtIn(item.id) != null) return false;
+        for (Item i : bookmarks) {
+            if (builtIn(i.id) != null && i.title.equalsIgnoreCase(item.title)) return true;
+        }
+        return false;
+    }
+
+    // ---- Open tabs ----
+
+    private void tabs() {
+        section("Tabs");
+        for (Tabs.Tab tab : Tabs.visible()) {
+            ImageView close = new ImageView(activity);
+            close.setImageDrawable(icon("M7 7l10 10M17 7l-10 10", soft));
+            close.setScaleType(ImageView.ScaleType.CENTER);
+            close.setContentDescription("Close tab");
+            close.setBackground(press(round(Color.TRANSPARENT, 18)));
+            close.setLayoutParams(new LinearLayout.LayoutParams(px(36), px(36)));
+            // A private site's address is never sent to an icon service or saved to disk.
+            View lead = tab.home() || tab.isPrivate ? symbol("M4 6h16v12H4zM4 10h16")
+                    : tile(tab.url, flag("small", true) ? 28 : 36, 9);
+            String name = tab.home() ? "New tab" : tab.title.isEmpty() ? tab.url : tab.title;
+            View row = addRow(lead, name, null, close, () -> {
+                settle(false);
+                Tabs.select(activity, tab.id);
+            });
+            if (tab.selected) row.setTag(Boolean.TRUE);
+            close.setOnClickListener(v -> closeTab(row, tab));
+        }
+        row("M12 6v12M6 12h12", "New tab", null, null, () -> link("home"));
+    }
+
+    private void closeTab(View row, Tabs.Tab tab) {
+        row.setEnabled(false);
+        row.animate().alpha(0).translationX(-row.getWidth() / 2f).setDuration(180)
+                .setInterpolator(Motion.EASE).withEndAction(() -> {
+            if (!Tabs.close(tab.id)) {
+                Toast.makeText(activity, "Could not close the tab", Toast.LENGTH_SHORT).show();
+            } else if (tab.selected && !home) {
+                // Show whichever tab Firefox picked next, or the homepage.
+                String next = Tabs.selectedId();
+                if (next != null) Tabs.select(activity, next);
+                else link("home");
+            }
+            render();
+        }).start();
     }
 
     /** Rounds the rows since the last heading into one Material group. */
@@ -726,7 +808,8 @@ public final class Sidebar {
         float outer = 22 * dp, inner = 5 * dp;
         for (int n = 0; n < group.size(); n++) {
             float t = n == 0 ? outer : inner, b = n == group.size() - 1 ? outer : inner;
-            GradientDrawable shape = round(rowColor, 0);
+            GradientDrawable shape = round(Boolean.TRUE.equals(group.get(n).getTag())
+                    ? mix(rowColor, primary, 0.22f) : rowColor, 0);
             shape.setCornerRadii(new float[] {t, t, t, t, b, b, b, b});
             group.get(n).setBackground(press(shape));
         }
@@ -925,7 +1008,11 @@ public final class Sidebar {
         toggle("Small icons", "Five favorites in a row", "small", true);
         toggle("Icon names", "Show a name under each favorite", "names", true);
         toggle("Sidebar title", null, "title", true);
+        toggle("Icon background", "A tinted square behind each site icon", "icon_back", false);
         section("Show");
+        toggle("Quick Favorites", null, "favorites", true);
+        toggle("Bookmarks", "Search, folders and Add page", "bookmarks", true);
+        toggle("Open tabs", "A list of your tabs below the bookmarks", "tabs", true);
         toggle("Starred", "Pages you saved with Add page", "starred", true);
         toggle("Recent bookmarks", null, "recent", false);
         row(null, "Folders", "Choose which ones appear", chevron(), () -> open("folders"));
@@ -949,7 +1036,7 @@ public final class Sidebar {
         section("Folders to show");
         Set<String> ids = hidden();
         for (Item i : bookmarks) {
-            if (!i.folder) continue;
+            if (!i.folder || duplicate(i)) continue;
             Item up = byId(i.parent);
             Toggle knob = new Toggle(!ids.contains(i.id));
             row(null, i.title, up == null ? null : "In " + up.title, knob, () -> {
@@ -973,7 +1060,19 @@ public final class Sidebar {
                 size / 3 + 3, onTonal);
         letter.setGravity(Gravity.CENTER);
         ImageView image = new ImageView(activity);
-        int pad = px(size / 6f);
+        boolean backed = flag("icon_back", false);
+        int pad = backed ? px(size / 6f) : px(size / 20f);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        // Square icons get the same soft corners as the rest.
+        image.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline o) {
+                int w = v.getWidth() - 2 * v.getPaddingLeft(), h = v.getHeight() - 2 * v.getPaddingTop();
+                o.setRoundRect(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingLeft() + w,
+                        v.getPaddingTop() + h, Math.min(w, h) * 0.24f);
+            }
+        });
+        image.setClipToOutline(true);
         image.setPadding(pad, pad, pad, pad);
         FrameLayout tile = new FrameLayout(activity);
         tile.setBackground(round(header, radius));
@@ -984,6 +1083,7 @@ public final class Sidebar {
             Bitmap icon = ICONS.get(key);
             if (icon == null) return;
             image.setImageBitmap(icon);
+            if (!backed) tile.setBackground(null);
             letter.setVisibility(View.INVISIBLE);
         };
         if (ICONS.containsKey(key)) {

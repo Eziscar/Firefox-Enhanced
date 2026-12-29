@@ -72,6 +72,7 @@ public final class TabHold {
             Application app = Reflect.app();
             if (!ours || app == null) return;
             skipPopup = true;
+            Motion.newTab();
             // A system message stays visible above the keyboard that a new tab opens.
             if (wantsMessage(app)) {
                 show(app, isPrivate ? "New private tab opened" : "New tab opened");
