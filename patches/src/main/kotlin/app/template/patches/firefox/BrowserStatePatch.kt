@@ -65,6 +65,33 @@ internal val browserStatePatch = patch {
             }
         }
 
+        // Firefox's own "homepage as a new tab" switch: New tab then really adds a tab.
+        listOf(
+            "Lorg/mozilla/fenix/utils/Settings;" to "getEnableHomepageAsNewTab",
+            "Lorg/mozilla/fenix/components/DefaultHomepageAsANewTabPreferenceRepository;" to
+                "getHomepageAsANewTabEnabled",
+        ).forEach { (type, getter) ->
+            val method = mutableClassDefBy(type).methods.firstOrNull { it.name == getter }
+                ?: throw PatchException("$getter not found.")
+            method.addInstructions(0, "const/4 v0, 0x1\nreturn v0")
+        }
+
+        // Keeps hold of the action that adds a homepage tab, for the sidebar.
+        mutableClassDefBy("Lorg/mozilla/fenix/components/usecases/FenixBrowserUseCases;").methods
+            .filter { it.name == "<init>" }
+            .forEach {
+                val made = it.instructionsOrNull!!.toList().indexOfFirst { code ->
+                    val call = (code as? ReferenceInstruction)?.reference as? MethodReference
+                    call?.name == "<init>" && call.definingClass == "Ljava/lang/Object;"
+                }
+                if (made >= 0) {
+                    it.addInstructions(
+                        made + 1,
+                        "invoke-static/range { p0 .. p0 }, $EXTENSION/Tabs;->useCases(Ljava/lang/Object;)V",
+                    )
+                }
+            }
+
         val name = remove.removeSurrounding("L", ";").replace('/', '.')
         mutableClassDefBy("$EXTENSION/Tabs;").methods.first { it.name == "removeAction" }.addInstructions(
             0,
