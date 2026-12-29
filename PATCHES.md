@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.0.2** (`main`) · **39 patches** across **2 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.1.0** (`main`) · **41 patches** across **2 apps** · back to [README](README.md)
 
 ---
 
@@ -11,6 +11,7 @@
 | Patch | Details |
 |---|---|
 | **Address bar and Navigation settings pages** | Moves those settings out of Customize into two pages of their own. |
+| **Bookmarks sidebar** | Swipe right from the left edge in the upper half of the screen for favorites and bookmarks. |
 | **Change every toolbar button** | Tap any button on the Toolbar shortcut preview to change it, except the menu. Also stops the animation when settings pages open. |
 | **Custom accent color** | Replaces the purple accent color of Firefox with a color of your choice, in the light, dark and private themes.<br><sub>Options: Use Material You colors, Accent color, Tint surfaces, +1 more</sub> |
 | **Disable telemetry** | Disables telemetry and crash report uploads. |
@@ -37,6 +38,7 @@
 | Patch | Details |
 |---|---|
 | **Address bar and Navigation settings pages** | Moves those settings out of Customize into two pages of their own. |
+| **Bookmarks sidebar** | Swipe right from the left edge in the upper half of the screen for favorites and bookmarks. |
 | **Change every toolbar button** | Tap any button on the Toolbar shortcut preview to change it, except the menu. Also stops the animation when settings pages open. |
 | **Custom accent color** | Replaces the purple accent color of Firefox with a color of your choice, in the light, dark and private themes.<br><sub>Options: Use Material You colors, Accent color, Tint surfaces, +1 more</sub> |
 | **Disable telemetry** | Disables telemetry and crash report uploads. |

@@ -1,3 +1,13 @@
+## [1.1.0](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.0.2...v1.1.0) (2026-12-29)
+
+### ✨ New Features
+
+* new patch ([3c3c9e4](https://github.com/Eziscar/Firefox-Enhanced/commit/3c3c9e4f72a821a388d32446e065680ead306274))
+
+### 🐛 Bug Fixes
+
+* fix patch ([1bdcf9f](https://github.com/Eziscar/Firefox-Enhanced/commit/1bdcf9f8625c1e8374500e2292b2ca454691efbc))
+
 ## [1.0.2](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.0.1...v1.0.2) (2026-12-28)
 
 ### 🐛 Bug Fixes
