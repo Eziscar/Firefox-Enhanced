@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.1.6** (`main`) · **43 patches** across **2 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.1.7** (`main`) · **45 patches** across **2 apps** · back to [README](README.md)
 
 ---
 
@@ -24,6 +24,7 @@
 | **Larger account row** | Bigger profile picture and email text on the account row in Settings. |
 | **Live alerts** | Shows downloads, private tabs and camera or microphone use as Android Live Updates (OnePlus Live Alerts). Needs Android 16 or newer. |
 | **Load shortcut icons** | Sharp shortcut icons that show at once from a saved copy and stay visible in light and dark mode. |
+| **Material You messages** | Shows short pop-up messages in your Material You colors, without the Firefox icon. |
 | **Option to remove menu labels** | Adds a switch under the hidden sections on the Customize menu screen that leaves only icons on the menu's icon rows. |
 | **Remove divider lines** | Removes the gray lines in Settings, on the toolbars and in other Compose screens. |
 | **Smooth motion and suggestion cards** | Animated pages and toolbars, and address bar suggestions in Material You cards. |
@@ -52,6 +53,7 @@
 | **Larger account row** | Bigger profile picture and email text on the account row in Settings. |
 | **Live alerts** | Shows downloads, private tabs and camera or microphone use as Android Live Updates (OnePlus Live Alerts). Needs Android 16 or newer. |
 | **Load shortcut icons** | Sharp shortcut icons that show at once from a saved copy and stay visible in light and dark mode. |
+| **Material You messages** | Shows short pop-up messages in your Material You colors, without the Firefox icon. |
 | **Option to remove menu labels** | Adds a switch under the hidden sections on the Customize menu screen that leaves only icons on the menu's icon rows. |
 | **Regular Firefox name and icon** | Makes Nightly look like regular Firefox. |
 | **Remove divider lines** | Removes the gray lines in Settings, on the toolbars and in other Compose screens. |
