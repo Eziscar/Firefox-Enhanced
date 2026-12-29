@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.1.1** (`main`) · **41 patches** across **2 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.1.2** (`main`) · **43 patches** across **2 apps** · back to [README](README.md)
 
 ---
 
@@ -27,6 +27,7 @@
 | **Option to remove menu labels** | Adds a switch under the hidden sections on the Customize menu screen that leaves only icons on the menu's icon rows. |
 | **Remove divider lines** | Removes the gray lines in Settings, on the toolbars and in other Compose screens. |
 | **Smooth motion and suggestion cards** | Animated pages and toolbars, and address bar suggestions in Material You cards. |
+| **Smoother tab swipe** | A thinner gap, softer motion and matching bars when swiping between tabs. |
 | **Start with a new tab** | Adds an opening screen option that closes all previous tabs when Firefox starts. |
 | **Unlock menu customization** | Lets every menu section be hidden, including Settings. On Firefox versions with the pencil button, also lets the icon rows be edited. |
 | **Unlock secret settings** | Unlocks the hidden debug settings. |
@@ -55,6 +56,7 @@
 | **Regular Firefox name and icon** | Makes Nightly look like regular Firefox. |
 | **Remove divider lines** | Removes the gray lines in Settings, on the toolbars and in other Compose screens. |
 | **Smooth motion and suggestion cards** | Animated pages and toolbars, and address bar suggestions in Material You cards. |
+| **Smoother tab swipe** | A thinner gap, softer motion and matching bars when swiping between tabs. |
 | **Start with a new tab** | Adds an opening screen option that closes all previous tabs when Firefox starts. |
 | **Unlock menu customization** | Lets every menu section be hidden, including Settings. On Firefox versions with the pencil button, also lets the icon rows be edited. |
 | **Unlock secret settings** | Unlocks the hidden debug settings. |
