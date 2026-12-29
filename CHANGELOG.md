@@ -1,3 +1,9 @@
+## [1.1.3](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.1.2...v1.1.3) (2026-12-29)
+
+### 🐛 Bug Fixes
+
+* sidebar ([fdde588](https://github.com/Eziscar/Firefox-Enhanced/commit/fdde58808d70223a718a45b758ca43e4bf03fc7c))
+
 ## [1.1.2](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.1.1...v1.1.2) (2026-12-29)
 
 ### 🐛 Bug Fixes
