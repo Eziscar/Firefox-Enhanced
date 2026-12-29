@@ -34,6 +34,7 @@ public final class Motion {
     public static void install(Activity activity) {
         Cards.remember(activity);
         taps(activity);
+        fastest(activity);
         new Handler(Looper.getMainLooper()).post(() -> {
             View root = activity.getWindow().getDecorView();
             ViewTreeObserver observer = root.getViewTreeObserver();
@@ -43,6 +44,7 @@ public final class Motion {
                 private boolean onHome, started, typing, fromHome, inSettings;
                 private long flight;
                 private long edited;
+                private int typedAt;
                 private int load;
 
                 @Override
@@ -64,6 +66,13 @@ public final class Motion {
                     if (editing) edited = now;
                     // The homepage's search box was just tapped: carry it up to the top.
                     if (editing && !typing && fromHome && now - tappedAt < 1500) flight = now;
+                    if (editing && !typing) typedAt = LoadingBar.load;
+                    // Search was closed without going anywhere: hide the web view's blank frames.
+                    if (!editing && typing && browsing && typedAt == LoadingBar.load) {
+                        String tab = Tabs.selectedId();
+                        if (tab != null) Snapshots.hold(activity,
+                                Snapshots.get(activity, root, tab, 120000), 180, true);
+                    }
                     typing = editing;
                     if (!editing) fromHome = homeNow;
                     if (flight != 0) {
@@ -75,9 +84,11 @@ public final class Motion {
                             SearchFlight.start(activity, (ViewGroup) root, bar, tappedY);
                         }
                     }
-                    // Opened from the homepage, or a new address was just entered.
-                    boolean entered = LoadingBar.load != load && now - edited < 1500;
-                    if (browsing && started && !swiped && (onHome || entered)) rise(web);
+                    // The web view can't be animated itself, so the homepage dissolves off it.
+                    if (browsing && started && !swiped && onHome) {
+                        Snapshots.hold(activity,
+                                Snapshots.get(activity, root, "home", 8000), 260, false);
+                    }
                     if (homeNow && started && !onHome && !swiped && !editing) appear(home);
                     if (browsing || homeNow) {
                         onHome = homeNow;
@@ -113,6 +124,19 @@ public final class Motion {
         view.setTranslationY(20 * dp);
         view.animate().alpha(1).scaleX(1).scaleY(1).translationY(0).setDuration(PAGE_MS)
                 .setInterpolator(EASE).start();
+    }
+
+    /** Asks for the screen's highest refresh rate, so motion runs at 90 or 120 where it can. */
+    @SuppressWarnings("deprecation")
+    private static void fastest(Activity activity) {
+        float best = 0;
+        for (android.view.Display.Mode mode
+                : activity.getWindowManager().getDefaultDisplay().getSupportedModes()) {
+            best = Math.max(best, mode.getRefreshRate());
+        }
+        android.view.WindowManager.LayoutParams window = activity.getWindow().getAttributes();
+        window.preferredRefreshRate = best;
+        activity.getWindow().setAttributes(window);
     }
 
     private static float tappedY;
@@ -235,14 +259,6 @@ public final class Motion {
         });
         slide.running = animator;
         animator.start();
-    }
-
-    /** Only moved, never faded or scaled: the web page is drawn on its own surface. */
-    private static void rise(View web) {
-        float dp = web.getResources().getDisplayMetrics().density;
-        web.animate().cancel();
-        web.setTranslationY(56 * dp);
-        web.animate().translationY(0).setDuration(PAGE_MS).setInterpolator(EASE).start();
     }
 
     /** A settings page sliding and fading in. */

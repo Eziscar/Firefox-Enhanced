@@ -69,7 +69,7 @@ public final class Sidebar {
     private String folder;
     private final List<View> group = new ArrayList<>();
     private LinearLayout head, back, foot;
-    private View addPage, viewAll;
+    private View viewAll;
     private String shownPage = "";
     private TextView title;
     private int onPrimary, soft;
@@ -478,6 +478,7 @@ public final class Sidebar {
             }
         };
         host.setElevation(16 * dp);
+        host.setTag("fxmods_sidebar");
         scrim = new View(activity);
         // The dimming follows the page's rounded corners, leaving the bar's curves untouched.
         GradientDrawable shade = round(0x66000000, 0);
@@ -580,11 +581,10 @@ public final class Sidebar {
         foot = new LinearLayout(activity);
         foot.setGravity(Gravity.CENTER_VERTICAL);
         foot.setPadding(px(16), px(10), px(16), px(14));
-        TextView add = label("+  Add page", 15, onPrimary);
+        TextView add = label("+  Add", 15, onPrimary);
         add.setGravity(Gravity.CENTER);
         add.setBackground(press(round(primary, 26)));
-        add.setOnClickListener(v -> addCurrent());
-        addPage = add;
+        add.setOnClickListener(v -> addSheet());
         foot.addView(add, new LinearLayout.LayoutParams(0, px(48), 1));
         View all = round("M7 4h10v16l-5-4l-5 4z", "View all bookmarks", () -> link("urls_bookmarks"));
         View edit = round("M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4", "Customize",
@@ -692,7 +692,6 @@ public final class Sidebar {
         boolean marks = flag("bookmarks", true);
         if (!marks) folder = null;
         search.setVisibility(marks ? View.VISIBLE : View.GONE);
-        addPage.setVisibility(marks ? View.VISIBLE : View.INVISIBLE);
         viewAll.setVisibility(marks ? View.VISIBLE : View.GONE);
         title.setText(marks ? "Bookmarks" : flag("tabs", true) ? "Tabs" : "Favorites");
         String now = page + "/" + folder;
@@ -720,7 +719,7 @@ public final class Sidebar {
         } else if ("starred".equals(folder)) {
             upRow("Starred", null);
             for (Item i : saved("star")) link(i);
-            if (saved("star").isEmpty()) note("Tap Add page to keep a page here");
+            if (saved("star").isEmpty()) note("Tap Add to keep a page here");
         } else if (folder != null) {
             Item current = byId(folder);
             String up = current == null ? null : current.parent;
@@ -772,19 +771,20 @@ public final class Sidebar {
             close.setScaleType(ImageView.ScaleType.CENTER);
             close.setContentDescription("Close tab");
             close.setBackground(press(round(Color.TRANSPARENT, 18)));
-            close.setLayoutParams(new LinearLayout.LayoutParams(px(36), px(36)));
+            close.setLayoutParams(new LinearLayout.LayoutParams(px(32), px(32)));
             // A private site's address is never sent to an icon service or saved to disk.
             View lead = tab.home() || tab.isPrivate ? symbol("M4 6h16v12H4zM4 10h16")
-                    : tile(tab.url, flag("small", true) ? 28 : 36, 9);
+                    : tile(tab.url, 22, 7);
             String name = tab.home() ? "New tab" : tab.title.isEmpty() ? tab.url : tab.title;
             View row = addRow(lead, name, null, close, () -> {
                 settle(false);
                 Tabs.select(activity, tab.id);
             });
+            compact(row);
             if (tab.selected) row.setTag(Boolean.TRUE);
             close.setOnClickListener(v -> closeTab(row, tab));
         }
-        row("M12 6v12M6 12h12", "New tab", null, null, () -> link("home"));
+        compact(row("M12 6v12M6 12h12", "New tab", null, null, () -> link("home")));
     }
 
     private void closeTab(View row, Tabs.Tab tab) {
@@ -1011,9 +1011,9 @@ public final class Sidebar {
         toggle("Icon background", "A tinted square behind each site icon", "icon_back", false);
         section("Show");
         toggle("Quick Favorites", null, "favorites", true);
-        toggle("Bookmarks", "Search, folders and Add page", "bookmarks", true);
+        toggle("Bookmarks", "Search and folders", "bookmarks", true);
         toggle("Open tabs", "A list of your tabs below the bookmarks", "tabs", true);
-        toggle("Starred", "Pages you saved with Add page", "starred", true);
+        toggle("Starred", "Pages you saved as Starred", "starred", true);
         toggle("Recent bookmarks", null, "recent", false);
         row(null, "Folders", "Choose which ones appear", chevron(), () -> open("folders"));
         section("Gesture");
@@ -1202,13 +1202,142 @@ public final class Sidebar {
         }
     }
 
-    private void addCurrent() {
+    private static void compact(View row) {
+        row.setMinimumHeight((int) (40 * row.getResources().getDisplayMetrics().density));
+        row.setPadding(row.getPaddingLeft(), 0, row.getPaddingRight(), 0);
+    }
+
+    /** A Material bottom sheet asking where to keep the open page. */
+    private void addSheet() {
         String[] page = ShareRow.page();
         if (page == null) {
             Toast.makeText(activity, "Open a website first", Toast.LENGTH_SHORT).show();
             return;
         }
-        change("star", new Item(page[1].isEmpty() ? page[0] : page[1], page[0]), true);
+        String url = page[0], name = page[1].isEmpty() ? page[0] : page[1];
+        android.app.Dialog sheet = new android.app.Dialog(activity);
+        sheet.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(px(16), px(12), px(16), px(20));
+        GradientDrawable back = round(surface, 0);
+        float r = 28 * dp;
+        back.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+        box.setBackground(back);
+        View handle = new View(activity);
+        handle.setBackground(round(soft, 2));
+        LinearLayout.LayoutParams bar = new LinearLayout.LayoutParams(px(32), px(4));
+        bar.gravity = Gravity.CENTER_HORIZONTAL;
+        box.addView(handle, bar);
+        TextView heading = label("Add this page to", 20, text);
+        heading.setPadding(px(8), px(16), 0, px(2));
+        box.addView(heading);
+        TextView which = label(name, 13, soft);
+        which.setPadding(px(8), 0, px(8), px(12));
+        box.addView(which);
+        option(box, sheet, "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", "Quick Favorites",
+                true, false, () -> change("fav", new Item(name, url), true));
+        option(box, sheet, "M12 4v16M4 12h16", "Home shortcuts", false, false,
+                () -> addShortcut(name, url));
+        option(box, sheet, STAR, "Starred", false, false,
+                () -> change("star", new Item(name, url), true));
+        option(box, sheet, "M7 4h10v16l-5-4l-5 4z", "Bookmarks", false, true,
+                () -> addBookmark(name, url));
+        sheet.setContentView(box);
+        Window window = sheet.getWindow();
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        window.setGravity(Gravity.BOTTOM);
+        window.setLayout(Math.min(root.getWidth(), px(520)), -2);
+        window.setWindowAnimations(android.R.style.Animation_InputMethod);
+        sheet.show();
+    }
+
+    private void option(LinearLayout box, android.app.Dialog sheet, String data, String name,
+            boolean first, boolean last, Runnable action) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(px(18), 0, px(18), 0);
+        row.addView(symbol(data));
+        TextView words = label(name, 16, text);
+        words.setPadding(px(16), 0, 0, 0);
+        row.addView(words);
+        GradientDrawable shape = round(rowColor, 0);
+        float t = (first ? 22 : 5) * dp, b = (last ? 22 : 5) * dp;
+        shape.setCornerRadii(new float[] {t, t, t, t, b, b, b, b});
+        row.setBackground(press(shape));
+        row.setOnClickListener(v -> {
+            sheet.dismiss();
+            action.run();
+        });
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, px(56));
+        at.topMargin = px(2);
+        box.addView(row, at);
+    }
+
+    /** Firefox's shortcuts live in an ordinary database of its own. */
+    private void addShortcut(String name, String url) {
+        DISK.execute(() -> {
+            String message = "Added to shortcuts";
+            File file = activity.getDatabasePath("top_sites");
+            try (SQLiteDatabase db = SQLiteDatabase.openDatabase(file.getPath(), null,
+                    SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING)) {
+                try (Cursor c = db.rawQuery("SELECT 1 FROM top_sites WHERE url = ?",
+                        new String[] {url})) {
+                    if (c.moveToFirst()) message = "Already in shortcuts";
+                }
+                if (message.startsWith("Added")) {
+                    android.content.ContentValues row = new android.content.ContentValues();
+                    row.put("title", name);
+                    row.put("url", url);
+                    row.put("is_default", 0);
+                    row.put("created_at", System.currentTimeMillis());
+                    db.insertOrThrow("top_sites", null, row);
+                }
+            } catch (RuntimeException e) {
+                android.util.Log.w("FirefoxMods", "Could not add the shortcut", e);
+                message = "Could not add the shortcut";
+            }
+            String told = message;
+            main.post(() -> Toast.makeText(activity, told, Toast.LENGTH_SHORT).show());
+        });
+    }
+
+    private static Object places;
+
+    /** Called by the patch when Firefox opens its bookmark and history database. */
+    public static void places(Object api) {
+        places = api;
+    }
+
+    /** Through Mozilla's own library, so syncing and the bookmark screens stay right. */
+    private void addBookmark(String name, String url) {
+        Object api = places;
+        DISK.execute(() -> {
+            String message = "Could not add the bookmark. Open Bookmarks once, then try again";
+            try {
+                for (java.lang.reflect.Method get : api.getClass().getMethods()) {
+                    if (!get.getName().equals("getWriter")
+                            || !get.getReturnType().getName().endsWith("PlacesWriterConnection")) {
+                        continue;
+                    }
+                    Object writer = get.invoke(api);
+                    for (java.lang.reflect.Method m : writer.getClass().getMethods()) {
+                        if (m.getName().startsWith("createBookmarkItem")
+                                && m.getParameterTypes().length == 4) {
+                            m.invoke(writer, "mobile______", url, name, null);
+                            message = "Added to bookmarks";
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                android.util.Log.w("FirefoxMods", "Could not add the bookmark", e);
+            }
+            String told = message;
+            main.post(() -> {
+                Toast.makeText(activity, told, Toast.LENGTH_SHORT).show();
+                load();
+            });
+        });
     }
 
     /** The sidebar's own lists, stored as [title, url] pairs. */

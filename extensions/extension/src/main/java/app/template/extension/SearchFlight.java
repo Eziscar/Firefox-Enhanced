@@ -43,15 +43,15 @@ final class SearchFlight extends Drawable {
         int[] place = new int[2];
         bar.getLocationInWindow(place);
         to.offset(place[0], place[1]);
-        // Nothing to travel if the tap was on the bar itself.
-        if (Math.abs(tappedY - to.centerY()) < 80 * dp) return;
+        // A tap on the bar itself still gets a short rise.
+        if (Math.abs(tappedY - to.centerY()) < 40 * dp) tappedY = to.centerY() + 40 * dp;
         float half = 28 * dp, side = 16 * dp;
         RectF from = new RectF(side, tappedY - half, root.getWidth() - side, tappedY + half);
         SearchFlight flight = new SearchFlight(activity, from, to);
         flight.setBounds(0, 0, root.getWidth(), root.getHeight());
         root.getOverlay().add(flight);
         ValueAnimator animator = ValueAnimator.ofFloat(0, 1);
-        animator.setDuration(450);
+        animator.setDuration(320);
         animator.setInterpolator(Motion.EASE);
         animator.addUpdateListener(a -> {
             flight.t = (float) a.getAnimatedValue();
