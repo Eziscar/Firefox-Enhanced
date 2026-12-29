@@ -1,3 +1,9 @@
+## [1.1.5](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.1.4...v1.1.5) (2026-12-29)
+
+### 🐛 Bug Fixes
+
+* ahahaha ([13b639a](https://github.com/Eziscar/Firefox-Enhanced/commit/13b639ab0611b6d3b240220128da082f44dd1369))
+
 ## [1.1.4](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.1.3...v1.1.4) (2026-12-29)
 
 ### 🐛 Bug Fixes
