@@ -340,9 +340,9 @@ public final class Sidebar {
             names.add("Hide from sidebar");
             actions.add(() -> hide(i.id, true));
         }
-        new android.app.AlertDialog.Builder(activity).setTitle(i.title)
+        Popups.show(new android.app.AlertDialog.Builder(activity).setTitle(i.title)
                 .setItems(names.toArray(new String[0]), (d, which) -> actions.get(which).run())
-                .show();
+                .create());
     }
 
     private void addFavorite() {
@@ -363,7 +363,7 @@ public final class Sidebar {
         }
         box.addView(name);
         box.addView(address);
-        new android.app.AlertDialog.Builder(activity).setTitle("Add favorite").setView(box)
+        Popups.show(new android.app.AlertDialog.Builder(activity).setTitle("Add favorite").setView(box)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Add", (d, which) -> {
                     String url = address.getText().toString().trim();
@@ -372,7 +372,7 @@ public final class Sidebar {
                     String title = name.getText().toString().trim();
                     if (title.isEmpty()) title = String.valueOf(Uri.parse(url).getHost());
                     change("fav", new Item(title, url), true);
-                }).show();
+                }).create());
     }
 
     private static String builtIn(String id) {
@@ -430,7 +430,10 @@ public final class Sidebar {
         SharedPreferences mods = activity.getSharedPreferences("firefox_mods", Context.MODE_PRIVATE);
         View start = FirefoxMods.find(activity, root, "homepageView");
         home = start != null && start.isShown();
-        float r = Math.max(mods.getInt("corners", 24), home ? 28 : 0) * dp;
+        // The homepage view can stay around behind a website, so the tab has the last word.
+        for (Tabs.Tab tab : Tabs.visible()) if (tab.selected) home &= tab.home();
+        // Always the address bar's own corner size.
+        float r = mods.getInt("corners", 24) * dp;
         // On the homepage the drawer floats, so every corner is simply rounded.
         boolean inward = !home && mods.getInt("corner_style", 1) == 1;
 
@@ -581,10 +584,7 @@ public final class Sidebar {
         foot = new LinearLayout(activity);
         foot.setGravity(Gravity.CENTER_VERTICAL);
         foot.setPadding(px(16), px(10), px(16), px(14));
-        TextView add = label("+  Add", 15, onPrimary);
-        add.setGravity(Gravity.CENTER);
-        add.setBackground(press(round(primary, 26)));
-        add.setOnClickListener(v -> addSheet());
+        View add = addButton();
         foot.addView(add, new LinearLayout.LayoutParams(0, px(48), 1));
         View all = round("M7 4h10v16l-5-4l-5 4z", "View all bookmarks", () -> link("urls_bookmarks"));
         View edit = round("M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4", "Customize",
@@ -618,6 +618,38 @@ public final class Sidebar {
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.END);
         return v;
+    }
+
+    /** A tonal "Add" button that squeezes, squares off and springs back. */
+    private View addButton() {
+        LinearLayout add = new LinearLayout(activity);
+        add.setGravity(Gravity.CENTER);
+        add.setContentDescription("Add");
+        GradientDrawable shape = round(header, 24);
+        add.setBackground(press(shape));
+        ImageView plus = new ImageView(activity);
+        plus.setImageDrawable(icon("M12 6v12M6 12h12", onTonal));
+        add.addView(plus, new LinearLayout.LayoutParams(px(22), px(22)));
+        TextView words = label("Add", 15, onTonal);
+        words.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+        words.setPadding(px(8), 0, 0, 0);
+        add.addView(words);
+        add.setOnTouchListener((v, e) -> {
+            int action = e.getActionMasked();
+            boolean down = action == MotionEvent.ACTION_DOWN;
+            if (down || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                shape.setCornerRadius((down ? 14 : 24) * dp);
+                v.animate().scaleX(down ? 0.93f : 1).scaleY(down ? 0.93f : 1).setDuration(220)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(3));
+            }
+            return false;
+        });
+        add.setOnClickListener(v -> {
+            plus.setRotation(0);
+            plus.animate().rotation(90).setDuration(300).setInterpolator(Motion.EASE);
+            addSheet();
+        });
+        return add;
     }
 
     /** A round tonal icon button. */
@@ -784,7 +816,10 @@ public final class Sidebar {
             if (tab.selected) row.setTag(Boolean.TRUE);
             close.setOnClickListener(v -> closeTab(row, tab));
         }
-        compact(row("M12 6v12M6 12h12", "New tab", null, null, () -> link("home")));
+        compact(row("M12 6v12M6 12h12", "New tab", null, null, () -> {
+            Tabs.create();
+            link("home");
+        }));
     }
 
     private void closeTab(View row, Tabs.Tab tab) {

@@ -43,6 +43,29 @@ public final class Tabs {
         return browser;
     }
 
+    private static Object useCases;
+
+    /** Called by the patch with Firefox's own browser actions. */
+    public static void useCases(Object made) {
+        useCases = made;
+    }
+
+    /** Adds a real homepage tab, private if the current one is, and selects it. */
+    static boolean create() {
+        if (useCases == null) return false;
+        List<Tab> tabs = visible();
+        boolean isPrivate = !tabs.isEmpty() && tabs.get(0).isPrivate;
+        try {
+            useCases.getClass()
+                    .getMethod("addNewHomepageTab", boolean.class, boolean.class, boolean.class)
+                    .invoke(useCases, isPrivate, true, true);
+            return true;
+        } catch (Exception e) {
+            android.util.Log.w("FirefoxMods", "Could not add a tab", e);
+            return false;
+        }
+    }
+
     /** The patch writes the class name of Firefox's "remove tab" action here. */
     private static String removeAction() {
         return "";
