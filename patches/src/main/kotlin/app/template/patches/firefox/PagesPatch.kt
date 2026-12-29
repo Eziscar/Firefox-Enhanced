@@ -143,7 +143,7 @@ val menuAndWallpaperPatch = patch(
 ) {
     compatibleWith(APP_FIREFOX, APP_NIGHTLY)
 
-    dependsOn(composeViewsPatch)
+    dependsOn(composeViewsPatch, browserStatePatch)
 
     extendWith("extensions/extension.mpe")
 
@@ -197,34 +197,6 @@ val menuAndWallpaperPatch = patch(
             found = true
         }
         if (!found) throw PatchException("Wallpaper page not found.")
-
-        // The share card reads the open page from the newest browser state.
-        var browserState = ""
-        classDefForEach { classDef ->
-            val printsIt = classDef.methods.any { method ->
-                method.name == "toString" && method.instructionsOrNull?.any {
-                    ((it as? ReferenceInstruction)?.reference as?
-                        com.android.tools.smali.dexlib2.iface.reference.StringReference)
-                        ?.string == "BrowserState(tabs="
-                } == true
-            }
-            if (printsIt) browserState = classDef.type
-        }
-        if (browserState.isEmpty()) throw PatchException("Browser state not found.")
-        var hooked = 0
-        mutableClassDefBy(browserState).methods.filter { it.name == "<init>" }.forEach { method ->
-            val made = method.instructionsOrNull!!.toList().indexOfFirst {
-                val call = (it as? ReferenceInstruction)?.reference as? MethodReference
-                call?.name == "<init>" && call.definingClass == "Ljava/lang/Object;"
-            }
-            if (made < 0) return@forEach
-            method.addInstructions(
-                made + 1,
-                "invoke-static/range { p0 .. p0 }, $EXT/ShareRow;->state(Ljava/lang/Object;)V",
-            )
-            hooked++
-        }
-        if (hooked == 0) throw PatchException("Browser state constructor not found.")
 
         // Firefox's loading line is told its progress here; it gets 0 when ours is drawn.
         var progress = ""

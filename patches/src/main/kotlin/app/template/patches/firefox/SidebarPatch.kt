@@ -16,8 +16,8 @@ val sidebarPatch = patch(
     default = true,
 ) {
     compatibleWith(APP_FIREFOX, APP_NIGHTLY)
-    // The smooth patch reports the browser state, which "Add current" reads.
-    dependsOn(smoothPatch)
+    // The browser state is read by "Add page" and the tab list.
+    dependsOn(smoothPatch, browserStatePatch)
     extendWith("extensions/extension.mpe")
 
     execute {

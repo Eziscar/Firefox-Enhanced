@@ -22,6 +22,7 @@ val tabSwipePatch = patch(
     default = true,
 ) {
     compatibleWith(APP_FIREFOX, APP_NIGHTLY)
+    dependsOn(browserStatePatch)
     extendWith("extensions/extension.mpe")
 
     execute {
