@@ -62,7 +62,9 @@ public final class Sidebar {
     private Object backWhileOpen;
     private float progress;
     private int width;
-    private boolean open, allFolders;
+    private boolean open, allFolders, home;
+    private int travel;
+    private String page;
     private String folder;
     private int surface, primary, header, rowColor, text, onTonal;
 
@@ -82,10 +84,6 @@ public final class Sidebar {
             bar.touches();
             if (Build.VERSION.SDK_INT >= 29) bar.exclude();
             if (Build.VERSION.SDK_INT >= 34) Back.register(bar);
-            // Temporary check, to show that this code runs and finds the page.
-            bar.main.postDelayed(() -> Toast.makeText(activity, bar.allowed()
-                    ? "Sidebar ready" : "Sidebar loaded, but no page found",
-                    Toast.LENGTH_LONG).show(), 3000);
         });
     }
 
@@ -260,8 +258,8 @@ public final class Sidebar {
     private void show(float p) {
         if (running != null) running.cancel();
         progress = Math.max(0, Math.min(1, p));
-        panel.setTranslationX((progress - 1) * width);
-        flare.setTranslationX((progress - 1) * width);
+        panel.setTranslationX((progress - 1) * travel);
+        flare.setTranslationX((progress - 1) * travel);
         // The flare starts at the panel's edge, so fade it out as the panel leaves.
         flare.setAlpha(progress);
         scrim.setAlpha(progress);
@@ -289,8 +287,8 @@ public final class Sidebar {
         a.setInterpolator(Motion.EASE);
         a.addUpdateListener(v -> {
             progress = (float) v.getAnimatedValue();
-            panel.setTranslationX((progress - 1) * width);
-            flare.setTranslationX((progress - 1) * width);
+            panel.setTranslationX((progress - 1) * travel);
+            flare.setTranslationX((progress - 1) * travel);
             flare.setAlpha(progress);
             scrim.setAlpha(progress);
             if (progress == 0 && !open) host.setVisibility(View.GONE);
@@ -372,6 +370,20 @@ public final class Sidebar {
             else bottom = root.getHeight() - at[1];
         }
         width = Math.min(px(360), (int) (root.getWidth() * 0.78f));
+        View start = FirefoxMods.find(activity, root, "homepageView");
+        home = start != null && start.isShown();
+        int margin = home ? px(10) : 0;
+        travel = width + margin;
+        Bitmap behind = null;
+        if (home) {
+            curved = false;
+            r = Math.max(r, 28 * dp);
+            behind = blurred();
+            header = header & 0x00FFFFFF | 0xB8000000;
+            rowColor = rowColor & 0x00FFFFFF | 0xA8000000;
+        }
+        final float corner = r;
+        final boolean inward = curved;
 
         host = new FrameLayout(activity) {
             private float x, y;
@@ -407,17 +419,22 @@ public final class Sidebar {
 
         panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(surface);
+        if (home) panel.setBackground(new Frost(behind, surface, margin, top + margin,
+                root.getWidth(), root.getHeight()));
+        else panel.setBackgroundColor(surface);
         panel.setClickable(true);
         panel.setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View v, Outline o) {
                 // Extending past an edge leaves those corners square.
-                o.setRoundRect((int) -r, curved ? (int) -r : 0, v.getWidth(), v.getHeight(), r);
+                o.setRoundRect(home ? 0 : (int) -corner, inward ? (int) -corner : 0,
+                        v.getWidth(), v.getHeight(), corner);
             }
         });
         panel.setClipToOutline(true);
-        host.addView(panel, new FrameLayout.LayoutParams(width, -1));
+        FrameLayout.LayoutParams card = new FrameLayout.LayoutParams(width, -1);
+        card.leftMargin = card.topMargin = card.bottomMargin = margin;
+        host.addView(panel, card);
 
         // The same inward curve as under the address bar, where drawer and bar meet.
         flare = new View(activity) {
@@ -428,14 +445,14 @@ public final class Sidebar {
                 paint.setColor(surface);
                 Path path = new Path();
                 path.moveTo(0, 0);
-                path.lineTo(r, 0);
-                path.arcTo(new RectF(0, 0, 2 * r, 2 * r), 270, -90);
+                path.lineTo(corner, 0);
+                path.arcTo(new RectF(0, 0, 2 * corner, 2 * corner), 270, -90);
                 path.close();
                 canvas.drawPath(path, paint);
             }
         };
-        if (curved) {
-            FrameLayout.LayoutParams at = new FrameLayout.LayoutParams((int) r, (int) r);
+        if (inward) {
+            FrameLayout.LayoutParams at = new FrameLayout.LayoutParams((int) corner, (int) corner);
             at.leftMargin = width;
             host.addView(flare, at);
         }
@@ -444,7 +461,7 @@ public final class Sidebar {
         head.setOrientation(LinearLayout.VERTICAL);
         head.setPadding(px(18), px(16), px(14), px(14));
         head.setBackground(round(header, 24));
-        head.addView(label("Bookmarks & Favorites", 20, onTonal));
+        if (flag("title", true)) head.addView(label("Bookmarks & Favorites", 20, onTonal));
         LinearLayout tools = new LinearLayout(activity);
         tools.setPadding(0, px(14), 0, 0);
         search = new EditText(activity);
@@ -464,12 +481,13 @@ public final class Sidebar {
         });
         tools.addView(search, new LinearLayout.LayoutParams(0, px(42), 1));
         tools.addView(tool("M3 6h6l2 2h10v11H3z", "All folders", () -> {
+            page = null;
             allFolders = !allFolders;
             folder = null;
             render();
         }));
         tools.addView(tool("M12 8a4M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2"
-                + "M17 17l2 2M5 19l2-2M17 7l2-2", "Settings", () -> link("settings")));
+                + "M17 17l2 2M5 19l2-2M17 7l2-2", "Settings", () -> open("settings")));
         head.addView(tools);
         LinearLayout.LayoutParams headAt = new LinearLayout.LayoutParams(-1, -2);
         headAt.setMargins(px(12), px(12), px(12), 0);
@@ -486,7 +504,7 @@ public final class Sidebar {
         foot.setPadding(px(12), px(8), px(12), px(8));
         foot.addView(button("Add current", true, 1.5f, this::addCurrent));
         foot.addView(button("View all", false, 1f, () -> link("urls_bookmarks")));
-        foot.addView(button("Sync", false, 0.8f, () -> link("turn_on_sync")));
+        foot.addView(button("\u2699 Edit", false, 0.9f, () -> open("settings")));
         panel.addView(foot);
 
         FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(-1, -1);
@@ -495,6 +513,7 @@ public final class Sidebar {
         root.addView(host, place);
         progress = 0;
         folder = null;
+        page = null;
         allFolders = false;
         render();
         show(0);
@@ -576,16 +595,65 @@ public final class Sidebar {
         return d;
     }
 
+    /** A small copy of the screen; stretched back up it reads as a blur. Null if it can't be made. */
+    private Bitmap blurred() {
+        try {
+            Bitmap small = Bitmap.createBitmap(Math.max(1, root.getWidth() / 20),
+                    Math.max(1, root.getHeight() / 20), Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(small);
+            canvas.scale(1 / 20f, 1 / 20f);
+            root.draw(canvas);
+            return small;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static final class Frost extends Drawable {
+        private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final Bitmap behind;
+        private final int tint;
+        private final Rect at;
+
+        Frost(Bitmap behind, int surface, int left, int top, int width, int height) {
+            this.behind = behind;
+            // Without a picture of the wallpaper, stay mostly solid so text is readable.
+            tint = surface & 0x00FFFFFF | (behind == null ? 0xE0000000 : 0x99000000);
+            at = new Rect(-left, -top, width - left, height - top);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            if (behind != null) canvas.drawBitmap(behind, null, at, paint);
+            canvas.drawColor(tint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {}
+
+        @Override
+        public void setColorFilter(ColorFilter filter) {}
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
     // ---- Contents ----
 
     private void render() {
         if (list == null) return;
         list.removeAllViews();
         String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
-        if (!query.isEmpty()) {
+        if ("settings".equals(page) && query.isEmpty()) {
+            settings();
+        } else if ("folders".equals(page) && query.isEmpty()) {
+            chooseFolders();
+        } else if (!query.isEmpty()) {
             int count = 0;
             for (Item i : all()) {
-                if (!i.folder && (i.title + " " + i.url).toLowerCase(Locale.ROOT).contains(query)) {
+                if (!i.folder && !isHidden(i) && (i.title + " " + i.url).toLowerCase(Locale.ROOT).contains(query)) {
                     link(i);
                     if (++count == 60) break;
                 }
@@ -603,22 +671,168 @@ public final class Sidebar {
             final String parent = up == null || up.startsWith("root") ? null : up;
             row("‹  " + name, null, () -> { folder = parent; render(); });
             for (Item i : bookmarks) {
-                if (folder.equals(i.parent)) entry(i);
+                if (folder.equals(i.parent) && !isHidden(i)) entry(i);
             }
         } else if (allFolders) {
-            for (Item i : bookmarks) if (i.folder) entry(i);
+            for (Item i : bookmarks) if (i.folder && !isHidden(i)) entry(i);
         } else {
             favorites();
-            row("★  Starred", "›", () -> { folder = "starred"; render(); });
-            // The built-in folders (mobile, toolbar, menu, other) and the folders in them.
-            for (Item i : bookmarks) {
-                if (i.folder && (builtIn(i.id) != null || builtIn(i.parent) != null)) entry(i);
+            if (flag("starred", true)) {
+                row("★  Starred", "›", () -> { folder = "starred"; render(); });
             }
-            List<Item> recent = new ArrayList<>();
-            for (Item i : bookmarks) if (!i.folder) recent.add(i);
-            Collections.sort(recent, (a, b) -> Long.compare(b.added, a.added));
-            for (Item i : recent.subList(0, Math.min(20, recent.size()))) link(i);
+            for (Item i : bookmarks) {
+                if (i.folder && !isHidden(i)
+                        && (builtIn(i.id) != null || builtIn(i.parent) != null)) entry(i);
+            }
+            if (flag("recent", false)) {
+                List<Item> recent = new ArrayList<>();
+                for (Item i : bookmarks) if (!i.folder && !isHidden(i)) recent.add(i);
+                Collections.sort(recent, (a, b) -> Long.compare(b.added, a.added));
+                for (Item i : recent.subList(0, Math.min(8, recent.size()))) link(i);
+            }
         }
+    }
+
+    // ---- Customizing ----
+
+    private boolean flag(String key, boolean usual) {
+        return activity.getSharedPreferences(PREFS, 0).getBoolean(key, usual);
+    }
+
+    private Set<String> hidden() {
+        return new HashSet<>(activity.getSharedPreferences(PREFS, 0)
+                .getStringSet("hidden", Collections.<String>emptySet()));
+    }
+
+    private void hide(String id, boolean hide) {
+        Set<String> ids = hidden();
+        if (hide) ids.add(id); else ids.remove(id);
+        activity.getSharedPreferences(PREFS, 0).edit().putStringSet("hidden", ids).apply();
+        render();
+    }
+
+    private Item byId(String id) {
+        for (Item i : bookmarks) if (i.id.equals(id)) return i;
+        return null;
+    }
+
+    /** Hidden itself, or inside a hidden folder. */
+    private boolean isHidden(Item item) {
+        Set<String> ids = hidden();
+        if (ids.isEmpty()) return false;
+        Item i = item;
+        for (int depth = 0; i != null && i.id != null && depth < 32; depth++) {
+            if (ids.contains(i.id)) return true;
+            i = byId(i.parent);
+        }
+        return false;
+    }
+
+    private void open(String next) {
+        search.setText("");
+        page = next;
+        render();
+    }
+
+    private void toggle(String title, String key, boolean usual) {
+        row(title, flag(key, usual) ? "On" : "Off", () -> {
+            activity.getSharedPreferences(PREFS, 0).edit()
+                    .putBoolean(key, !flag(key, usual)).apply();
+            // The title sits outside the list, so build the drawer again.
+            if (key.equals("title") && prepare()) {
+                open("settings");
+                show(1);
+            } else {
+                render();
+            }
+        });
+    }
+
+    private void settings() {
+        row("‹  Done", null, () -> open(null));
+        toggle("Small icons", "small", true);
+        toggle("Icon names", "names", true);
+        toggle("Sidebar title", "title", true);
+        toggle("Starred", "starred", true);
+        toggle("Recent bookmarks", "recent", false);
+        row("Choose folders", "›", () -> open("folders"));
+        row("Show everything hidden", null, () -> {
+            activity.getSharedPreferences(PREFS, 0).edit().remove("hidden").apply();
+            render();
+        });
+        row("Restore starting favorites", null, () -> {
+            activity.getSharedPreferences(PREFS, 0).edit().remove("fav").apply();
+            open(null);
+        });
+        row("Sync", "›", () -> link("turn_on_sync"));
+        row("Firefox settings", "›", () -> link("settings"));
+    }
+
+    private void chooseFolders() {
+        row("‹  Choose folders", null, () -> open("settings"));
+        Set<String> ids = hidden();
+        for (Item i : bookmarks) {
+            if (!i.folder) continue;
+            Item up = byId(i.parent);
+            boolean shown = !ids.contains(i.id);
+            row(up == null ? i.title : i.title + "  (in " + up.title + ")", shown ? "✓" : "",
+                    () -> hide(i.id, shown));
+        }
+    }
+
+    /** What holding an icon or a row offers. */
+    private void menu(Item i) {
+        boolean favorite = false, starred = false;
+        for (Item f : saved("fav")) favorite |= f.url.equals(i.url);
+        for (Item f : saved("star")) starred |= f.url.equals(i.url);
+        List<String> names = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        if (i.url != null) {
+            boolean in = favorite;
+            names.add(in ? "Remove from favorites" : "Add to favorites");
+            actions.add(() -> change("fav", i, !in));
+        }
+        if (starred) {
+            names.add("Remove from Starred");
+            actions.add(() -> change("star", i, false));
+        }
+        if (i.id != null) {
+            names.add("Hide from sidebar");
+            actions.add(() -> hide(i.id, true));
+        }
+        new android.app.AlertDialog.Builder(activity).setTitle(i.title)
+                .setItems(names.toArray(new String[0]), (d, which) -> actions.get(which).run())
+                .show();
+    }
+
+    private void addFavorite() {
+        String[] now = ShareRow.page();
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(px(24), px(8), px(24), 0);
+        EditText name = new EditText(activity), address = new EditText(activity);
+        name.setHint("Name");
+        name.setSingleLine(true);
+        address.setHint("Address");
+        address.setSingleLine(true);
+        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        if (now != null) {
+            address.setText(now[0]);
+            name.setText(now[1]);
+        }
+        box.addView(name);
+        box.addView(address);
+        new android.app.AlertDialog.Builder(activity).setTitle("Add favorite").setView(box)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Add", (d, which) -> {
+                    String url = address.getText().toString().trim();
+                    if (url.isEmpty()) return;
+                    if (!url.contains("://")) url = "https://" + url;
+                    String title = name.getText().toString().trim();
+                    if (title.isEmpty()) title = String.valueOf(Uri.parse(url).getHost());
+                    change("fav", new Item(title, url), true);
+                }).show();
     }
 
     private static String builtIn(String id) {
@@ -662,52 +876,70 @@ public final class Sidebar {
 
     private void entry(Item i) {
         if (!i.folder) link(i);
-        else row(i.title, "›", () -> { folder = i.id; allFolders = false; render(); });
+        else {
+            TextView name = row(i.title, "›", () -> { folder = i.id; allFolders = false; render(); });
+            ((View) name.getParent()).setOnLongClickListener(v -> {
+                menu(i);
+                return true;
+            });
+        }
     }
 
     private void link(Item i) {
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(px(12), 0, px(12), 0);
-        row.setBackground(press(round(surface, 14)));
-        row.addView(tile(i.url, 28, 8));
+        row.setBackground(press(round(Color.TRANSPARENT, 14)));
+        row.addView(tile(i.url, flag("small", true) ? 22 : 28, 7));
         TextView name = label(i.title, 15, text);
         name.setPadding(px(12), 0, 0, 0);
         row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         row.setOnClickListener(v -> visit(i.url));
         row.setOnLongClickListener(v -> {
-            // Hold to add to favorites; on Starred, hold to remove.
-            if ("starred".equals(folder)) change("star", i, false);
-            else change("fav", i, true);
+            menu(i);
             return true;
         });
-        list.addView(row, new LinearLayout.LayoutParams(-1, px(48)));
+        list.addView(row, new LinearLayout.LayoutParams(-1, px(flag("small", true) ? 42 : 48)));
     }
 
     private void favorites() {
-        TextView title = label("Quick Favorites", 15, text);
-        title.setPadding(px(10), px(8), 0, px(8));
-        list.addView(title);
+        LinearLayout heading = new LinearLayout(activity);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = label("Quick Favorites", 14, text);
+        title.setPadding(px(10), 0, 0, 0);
+        heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView plus = label("+", 22, onTonal);
+        plus.setGravity(Gravity.CENTER);
+        plus.setContentDescription("Add favorite");
+        plus.setBackground(press(round(header, 16)));
+        plus.setOnClickListener(v -> addFavorite());
+        heading.addView(plus, new LinearLayout.LayoutParams(px(32), px(32)));
+        list.addView(heading);
+        boolean small = flag("small", true), names = flag("names", true);
+        int columns = small ? 5 : 4;
         List<Item> items = saved("fav");
         LinearLayout line = null;
         for (int n = 0; n < items.size(); n++) {
-            if (n % 4 == 0) list.addView(line = new LinearLayout(activity));
+            if (n % columns == 0) list.addView(line = new LinearLayout(activity));
             Item i = items.get(n);
             LinearLayout cell = new LinearLayout(activity);
             cell.setOrientation(LinearLayout.VERTICAL);
             cell.setGravity(Gravity.CENTER_HORIZONTAL);
-            cell.setPadding(0, px(4), 0, px(8));
-            cell.addView(tile(i.url, 54, 16));
-            TextView name = label(i.title, 11, text);
-            name.setGravity(Gravity.CENTER);
-            name.setPadding(px(2), px(6), px(2), 0);
-            cell.addView(name, -1, -2);
+            cell.setPadding(0, px(6), 0, px(6));
+            cell.setContentDescription(i.title);
+            cell.addView(tile(i.url, small ? 40 : 52, small ? 12 : 16));
+            if (names) {
+                TextView name = label(i.title, 11, text);
+                name.setGravity(Gravity.CENTER);
+                name.setPadding(px(2), px(4), px(2), 0);
+                cell.addView(name, -1, -2);
+            }
             cell.setOnClickListener(v -> visit(i.url));
             cell.setOnLongClickListener(v -> {
-                change("fav", i, false);
+                menu(i);
                 return true;
             });
-            line.addView(cell, new LinearLayout.LayoutParams((width - px(24)) / 4, -2));
+            line.addView(cell, new LinearLayout.LayoutParams((width - px(24)) / columns, -2));
         }
     }
 
