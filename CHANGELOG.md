@@ -1,3 +1,9 @@
+## [1.1.4](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.1.3...v1.1.4) (2026-12-29)
+
+### 🐛 Bug Fixes
+
+* motion ([668c2b0](https://github.com/Eziscar/Firefox-Enhanced/commit/668c2b0740de988703e273cf42393cbf61b8dd9b))
+
 ## [1.1.3](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.1.2...v1.1.3) (2026-12-29)
 
 ### 🐛 Bug Fixes
