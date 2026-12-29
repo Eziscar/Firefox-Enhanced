@@ -1,5 +1,9 @@
 package app.template.patches.firefox
 
+import app.morphe.patcher.patch.classDefForEach
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructionsOrNull
 import app.morphe.patcher.patch.PatchException
@@ -35,6 +39,39 @@ val tabSwipePatch = patch(
             0,
             "invoke-static/range { p0 .. p0 }, Lapp/template/extension/TabSwipe;->install(Landroid/app/Activity;)V",
         )
+
+        // Firefox's thumbnail taker, so the tab tray's previews can be refreshed at once.
+        var taker = ""
+        var request = ""
+        classDefForEach { classDef ->
+            if (classDef.fields.none { it.type == "Lmozilla/components/concept/engine/EngineView;" }) return@classDefForEach
+            classDef.methods.forEach { method ->
+                if (method.returnType == "V" &&
+                    method.parameterTypes.map { it.toString() } == listOf("Ljava/lang/String;") &&
+                    method.instructionsOrNull?.any {
+                        ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "capture_attempted"
+                    } == true
+                ) {
+                    taker = classDef.type
+                    request = method.name
+                }
+            }
+        }
+        if (taker.isEmpty()) throw PatchException("Thumbnail taker not found.")
+        mutableClassDefBy(taker).methods.filter { it.name == "<init>" }.forEach { init ->
+            val made = init.instructionsOrNull!!.toList().indexOfFirst {
+                val call = (it as? ReferenceInstruction)?.reference as? MethodReference
+                call?.name == "<init>" && call.definingClass == "Ljava/lang/Object;"
+            }
+            if (made >= 0) {
+                init.addInstructions(
+                    made + 1,
+                    "invoke-static/range { p0 .. p0 }, Lapp/template/extension/Snapshots;->thumbnails(Ljava/lang/Object;)V",
+                )
+            }
+        }
+        mutableClassDefBy("Lapp/template/extension/Snapshots;").methods.first { it.name == "requestName" }
+            .addInstructions(0, "const-string v0, \"$request\"\nreturn-object v0")
 
         // The gap between the two pages.
         document("res/values/dimens.xml").use { xml ->

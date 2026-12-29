@@ -1,5 +1,8 @@
 package app.template.patches.firefox
 
+import app.morphe.patcher.extensions.InstructionExtensions.instructionsOrNull
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.document
@@ -21,6 +24,23 @@ val sidebarPatch = patch(
     extendWith("extensions/extension.mpe")
 
     execute {
+        // Keeps hold of Mozilla's bookmark library, for "Add to bookmarks".
+        mutableClassDefBy("Lmozilla/appservices/places/PlacesApi;").methods
+            .filter { it.name == "<init>" }
+            .forEach { init ->
+                val made = init.instructionsOrNull!!.toList().indexOfFirst {
+                    ((it as? ReferenceInstruction)?.reference as? MethodReference)?.let { call ->
+                        call.name == "<init>" && call.definingClass == "Ljava/lang/Object;"
+                    } == true
+                }
+                if (made >= 0) {
+                    init.addInstructions(
+                        made + 1,
+                        "invoke-static/range { p0 .. p0 }, Lapp/template/extension/Sidebar;->places(Ljava/lang/Object;)V",
+                    )
+                }
+            }
+
         val onCreate = mutableClassDefBy("Lorg/mozilla/fenix/HomeActivity;").methods
             .firstOrNull {
                 it.name == "onCreate" &&
