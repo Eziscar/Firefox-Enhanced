@@ -36,7 +36,7 @@ import java.util.concurrent.Executors;
 public final class Sidebar {
     private static final String PREFS = "fxmods_sidebar";
     /** How far in from the edge (past Android's own gesture strip) a swipe may start. */
-    private static final int EDGE_DP = 32;
+    private static final int EDGE_DP = 48;
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor();
     private static final ExecutorService NET = Executors.newFixedThreadPool(3);
     private static final Map<String, Bitmap> ICONS = new HashMap<>();
@@ -80,33 +80,59 @@ public final class Sidebar {
             Sidebar bar = new Sidebar(activity);
             BARS.put(activity, null);
             bar.touches();
+            if (Build.VERSION.SDK_INT >= 29) bar.exclude();
             if (Build.VERSION.SDK_INT >= 34) Back.register(bar);
-            else if (Build.VERSION.SDK_INT >= 29) bar.exclude();
+            // Temporary check, to show that this code runs and finds the page.
+            bar.main.postDelayed(() -> Toast.makeText(activity, bar.allowed()
+                    ? "Sidebar ready" : "Sidebar loaded, but no page found",
+                    Toast.LENGTH_LONG).show(), 3000);
         });
     }
 
     /** Only on the homepage and on websites, not in settings or while typing an address. */
     private boolean allowed() {
-        View toolbar = FirefoxMods.find(activity, root, "composable_toolbar");
-        return toolbar != null && toolbar.isShown() && !ShareRow.editing(activity, root);
+        for (String name : new String[] {"composable_toolbar", "swipeRefresh", "homepageView"}) {
+            View view = FirefoxMods.find(activity, root, name);
+            if (view != null && view.isShown()) return !ShareRow.editing(activity, root);
+        }
+        return false;
     }
 
     // ---- Gestures ----
+
+    private boolean onToolbar(float x, float y) {
+        View bar = FirefoxMods.find(activity, root, "composable_toolbar");
+        if (bar == null || !bar.isShown()) return false;
+        int[] at = new int[2];
+        bar.getLocationInWindow(at);
+        return x >= at[0] && x < at[0] + bar.getWidth() && y >= at[1] && y < at[1] + bar.getHeight();
+    }
 
     private int edgeInset() {
         WindowInsets insets = root.getRootWindowInsets();
         return Build.VERSION.SDK_INT >= 29 && insets != null ? insets.getSystemGestureInsets().left : 0;
     }
 
-    /** Android 10 to 13 allow at most 200 dp of an edge to be taken from the back gesture. */
+    /** The strip of the left edge taken from Android's back gesture: just above the middle. */
+    private Rect band() {
+        int half = root.getHeight() / 2;
+        return new Rect(0, Math.max(0, half - (int) (200 * dp)),
+                edgeInset() + (int) (EDGE_DP * dp), half);
+    }
+
+    /** Android lets an app take at most 200 dp of an edge. */
     @TargetApi(29)
     private void exclude() {
-        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
-            int half = root.getHeight() / 2;
-            root.setSystemGestureExclusionRects(allowed() ? Collections.singletonList(new Rect(
-                    0, Math.max(0, half - (int) (200 * dp)), edgeInset(), half))
-                    : Collections.emptyList());
+        final Rect[] last = new Rect[1];
+        root.getViewTreeObserver().addOnPreDrawListener(() -> {
+            Rect wanted = allowed() ? band() : new Rect();
+            if (!wanted.equals(last[0])) {
+                last[0] = wanted;
+                root.setSystemGestureExclusionRects(Collections.singletonList(wanted));
+            }
+            return true;
         });
+        root.invalidate();
     }
 
     private void touches() {
@@ -131,10 +157,12 @@ public final class Sidebar {
                 if (action == MotionEvent.ACTION_DOWN) {
                     watching[1] = false;
                     int inset = edgeInset();
-                    // On 14+ the system strip itself is handled by the back callback.
-                    float from = Build.VERSION.SDK_INT >= 34 ? inset : 0;
+                    // Outside the band, Android keeps its own strip for the back gesture.
+                    Rect band = band();
+                    float from = e.getRawY() >= band.top && e.getRawY() < band.bottom ? 0 : inset;
                     watching[0] = !open && e.getRawY() < root.getHeight() / 2f
-                            && e.getRawX() >= from && e.getRawX() <= inset + EDGE_DP * dp && allowed();
+                            && e.getRawX() >= from && e.getRawX() <= inset + EDGE_DP * dp
+                            && !onToolbar(e.getRawX(), e.getRawY()) && allowed();
                     start[0] = e.getRawX();
                     start[1] = e.getRawY();
                     if (watching[0]) speed[0] = VelocityTracker.obtain();
@@ -146,13 +174,12 @@ public final class Sidebar {
                     if (watching[0] && action == MotionEvent.ACTION_MOVE) {
                         if (dx > slop && dx > 1.5f * Math.abs(dy)) {
                             watching[0] = false;
-                            watching[1] = true;
                             // The page must not also scroll or click.
                             MotionEvent cancel = MotionEvent.obtain(e);
                             cancel.setAction(MotionEvent.ACTION_CANCEL);
                             real.dispatchTouchEvent(cancel);
                             cancel.recycle();
-                            prepare();
+                            watching[1] = prepare();
                         } else if (Math.abs(dy) > slop || dx < -slop) {
                             watching[0] = false;
                         }
@@ -196,8 +223,9 @@ public final class Sidebar {
         @Override
         public void onBackStarted(BackEvent e) {
             pulling = !bar.open && e.getSwipeEdge() == BackEvent.EDGE_LEFT
-                    && e.getTouchY() < bar.root.getHeight() / 2f && bar.allowed();
-            if (pulling) bar.prepare();
+                    && e.getTouchY() < bar.root.getHeight() / 2f
+                    && !bar.onToolbar(e.getTouchX(), e.getTouchY()) && bar.allowed();
+            if (pulling) pulling = bar.prepare();
         }
 
         @Override
@@ -299,7 +327,23 @@ public final class Sidebar {
     }
 
     /** Builds the drawer fresh, so it follows the current theme and corner settings. */
-    private void prepare() {
+    private boolean prepare() {
+        try {
+            build();
+            return true;
+        } catch (RuntimeException e) {
+            android.util.Log.e("FirefoxMods", "Could not build the sidebar", e);
+            if (host != null) root.removeView(host);
+            host = null;
+            list = null;
+            open = false;
+            Toast.makeText(activity, "Sidebar error: " + e.getClass().getSimpleName(),
+                    Toast.LENGTH_LONG).show();
+            return false;
+        }
+    }
+
+    private void build() {
         if (host != null) root.removeView(host);
         boolean night = Reflect.night(activity);
         surface = FirefoxMods.surfaceOf(activity);
@@ -501,10 +545,11 @@ public final class Sidebar {
                 .matcher(data);
         float x = 0, y = 0;
         while (m.find()) {
-            String[] parts = m.group(2).trim().split("[ ,]+");
-            float[] n = new float[parts.length];
-            for (int i = 0; i < parts.length; i++) {
-                if (!parts[i].isEmpty()) n[i] = Float.parseFloat(parts[i]);
+            float[] n = new float[2];
+            java.util.regex.Matcher number = java.util.regex.Pattern
+                    .compile("-?\\d*\\.?\\d+").matcher(m.group(2));
+            for (int i = 0; i < n.length && number.find(); i++) {
+                n[i] = Float.parseFloat(number.group());
             }
             switch (m.group(1)) {
                 case "M": path.moveTo(x = n[0], y = n[1]); continue;
