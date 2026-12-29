@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-29T19:22:29",
-  "description": "## [1.1.5](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.1.4...v1.1.5) (2026-12-29)\n\n### 🐛 Bug Fixes\n\n* ahahaha ([13b639a](https://github.com/Eziscar/Firefox-Enhanced/commit/13b639ab0611b6d3b240220128da082f44dd1369))",
-  "download_url": "https://github.com/Eziscar/Firefox-Enhanced/releases/download/v1.1.5/patches-1.1.5.mpp",
+  "created_at": "2026-12-29T19:58:54",
+  "description": "## [1.1.6](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.1.5...v1.1.6) (2026-12-29)\n\n### 🐛 Bug Fixes\n\n* minor fixes ([23ae865](https://github.com/Eziscar/Firefox-Enhanced/commit/23ae865b2f6d9d1c5e7ab7bb180a9caaccecbe6c))",
+  "download_url": "https://github.com/Eziscar/Firefox-Enhanced/releases/download/v1.1.6/patches-1.1.6.mpp",
   "signature_download_url": "",
-  "version": "1.1.5"
+  "version": "1.1.6"
 }
