@@ -272,7 +272,7 @@ public final class ShareRow {
      * Address and title of the open tab, or null. Read from the printed form of Firefox's
      * browser state, whose names stay the same while its class names change every build.
      */
-    private static String[] page() {
+    static String[] page() {
         try {
             if (state == null) {
                 android.util.Log.w("FirefoxMods", "No browser state seen yet");

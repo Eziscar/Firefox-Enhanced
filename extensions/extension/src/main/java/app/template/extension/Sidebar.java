@@ -1,0 +1,859 @@
+package app.template.extension;
+
+import android.animation.ValueAnimator;
+import android.annotation.TargetApi;
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.net.Uri;
+import android.os.*;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.*;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.*;
+import android.window.*;
+
+import org.json.JSONArray;
+
+import java.io.File;
+import java.io.InputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** A favorites and bookmarks drawer, pulled in from the upper left edge. */
+public final class Sidebar {
+    private static final String PREFS = "fxmods_sidebar";
+    /** How far in from the edge (past Android's own gesture strip) a swipe may start. */
+    private static final int EDGE_DP = 32;
+    private static final ExecutorService DISK = Executors.newSingleThreadExecutor();
+    private static final ExecutorService NET = Executors.newFixedThreadPool(3);
+    private static final Map<String, Bitmap> ICONS = new HashMap<>();
+    private static final WeakHashMap<Activity, Sidebar> BARS = new WeakHashMap<>();
+
+    private static final class Item {
+        String id, parent, title, url;
+        boolean folder;
+        long added;
+        Item(String title, String url) { this.title = title; this.url = url; }
+    }
+
+    private final Activity activity;
+    private final ViewGroup root;
+    private final float dp;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private List<Item> bookmarks = new ArrayList<>();
+    private FrameLayout host;
+    private View scrim, flare;
+    private LinearLayout panel, list;
+    private EditText search;
+    private ValueAnimator running;
+    private Object backWhileOpen;
+    private float progress;
+    private int width;
+    private boolean open, allFolders;
+    private String folder;
+    private int surface, primary, header, rowColor, text, onTonal;
+
+    private Sidebar(Activity activity) {
+        this.activity = activity;
+        root = (ViewGroup) activity.getWindow().getDecorView();
+        dp = activity.getResources().getDisplayMetrics().density;
+    }
+
+    /** Called from HomeActivity.onCreate. */
+    public static void install(Activity activity) {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (activity.isDestroyed() || BARS.containsKey(activity)) return;
+            // Only marks the activity as done; the listeners below keep the sidebar alive.
+            Sidebar bar = new Sidebar(activity);
+            BARS.put(activity, null);
+            bar.touches();
+            if (Build.VERSION.SDK_INT >= 34) Back.register(bar);
+            else if (Build.VERSION.SDK_INT >= 29) bar.exclude();
+        });
+    }
+
+    /** Only on the homepage and on websites, not in settings or while typing an address. */
+    private boolean allowed() {
+        View toolbar = FirefoxMods.find(activity, root, "composable_toolbar");
+        return toolbar != null && toolbar.isShown() && !ShareRow.editing(activity, root);
+    }
+
+    // ---- Gestures ----
+
+    private int edgeInset() {
+        WindowInsets insets = root.getRootWindowInsets();
+        return Build.VERSION.SDK_INT >= 29 && insets != null ? insets.getSystemGestureInsets().left : 0;
+    }
+
+    /** Android 10 to 13 allow at most 200 dp of an edge to be taken from the back gesture. */
+    @TargetApi(29)
+    private void exclude() {
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            int half = root.getHeight() / 2;
+            root.setSystemGestureExclusionRects(allowed() ? Collections.singletonList(new Rect(
+                    0, Math.max(0, half - (int) (200 * dp)), edgeInset(), half))
+                    : Collections.emptyList());
+        });
+    }
+
+    private void touches() {
+        Window window = activity.getWindow();
+        Window.Callback real = window.getCallback();
+        final int slop = ViewConfiguration.get(activity).getScaledTouchSlop();
+        final float[] start = new float[2];
+        final boolean[] watching = new boolean[2]; // {watching, dragging}
+        final VelocityTracker[] speed = new VelocityTracker[1];
+        window.setCallback((Window.Callback) Proxy.newProxyInstance(Sidebar.class.getClassLoader(),
+                new Class<?>[] {Window.Callback.class}, (proxy, method, args) -> {
+            if (method.getName().equals("dispatchKeyEvent") && open) {
+                KeyEvent key = (KeyEvent) args[0];
+                if (key.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+                    if (key.getAction() == KeyEvent.ACTION_UP) settle(false);
+                    return true;
+                }
+            }
+            if (method.getName().equals("dispatchTouchEvent")) {
+                MotionEvent e = (MotionEvent) args[0];
+                int action = e.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    watching[1] = false;
+                    int inset = edgeInset();
+                    // On 14+ the system strip itself is handled by the back callback.
+                    float from = Build.VERSION.SDK_INT >= 34 ? inset : 0;
+                    watching[0] = !open && e.getRawY() < root.getHeight() / 2f
+                            && e.getRawX() >= from && e.getRawX() <= inset + EDGE_DP * dp && allowed();
+                    start[0] = e.getRawX();
+                    start[1] = e.getRawY();
+                    if (watching[0]) speed[0] = VelocityTracker.obtain();
+                }
+                if (watching[0] || watching[1]) {
+                    speed[0].addMovement(e);
+                    float dx = e.getRawX() - start[0], dy = e.getRawY() - start[1];
+                    boolean end = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL;
+                    if (watching[0] && action == MotionEvent.ACTION_MOVE) {
+                        if (dx > slop && dx > 1.5f * Math.abs(dy)) {
+                            watching[0] = false;
+                            watching[1] = true;
+                            // The page must not also scroll or click.
+                            MotionEvent cancel = MotionEvent.obtain(e);
+                            cancel.setAction(MotionEvent.ACTION_CANCEL);
+                            real.dispatchTouchEvent(cancel);
+                            cancel.recycle();
+                            prepare();
+                        } else if (Math.abs(dy) > slop || dx < -slop) {
+                            watching[0] = false;
+                        }
+                    }
+                    boolean dragging = watching[1];
+                    if (dragging) show(dx / width);
+                    if (end) {
+                        if (dragging) {
+                            speed[0].computeCurrentVelocity(1000);
+                            float v = speed[0].getXVelocity();
+                            settle(action == MotionEvent.ACTION_UP
+                                    && (v > 500 * dp || (progress > 0.4f && v > -500 * dp)));
+                        }
+                        watching[0] = watching[1] = false;
+                    }
+                    if (!watching[0] && !watching[1]) speed[0].recycle();
+                    if (dragging) return true;
+                }
+            }
+            try {
+                return method.invoke(real, args);
+            } catch (InvocationTargetException x) {
+                throw x.getCause();
+            }
+        }));
+    }
+
+    /** Android 14+: the back swipe tells where it began, so the whole upper half works. */
+    @TargetApi(34)
+    private static final class Back implements OnBackAnimationCallback {
+        private final Sidebar bar;
+        private boolean pulling;
+
+        private Back(Sidebar bar) { this.bar = bar; }
+
+        static void register(Sidebar bar) {
+            bar.activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_OVERLAY, new Back(bar));
+        }
+
+        @Override
+        public void onBackStarted(BackEvent e) {
+            pulling = !bar.open && e.getSwipeEdge() == BackEvent.EDGE_LEFT
+                    && e.getTouchY() < bar.root.getHeight() / 2f && bar.allowed();
+            if (pulling) bar.prepare();
+        }
+
+        @Override
+        public void onBackProgressed(BackEvent e) {
+            if (pulling) bar.show(e.getTouchX() / bar.width);
+        }
+
+        @Override
+        public void onBackCancelled() {
+            if (pulling) bar.settle(false);
+            pulling = false;
+        }
+
+        @Override
+        public void onBackInvoked() {
+            if (pulling || bar.open) {
+                bar.settle(pulling);
+                pulling = false;
+                return;
+            }
+            WindowInsets insets = bar.root.getRootWindowInsets();
+            if (insets != null && insets.isVisible(WindowInsets.Type.ime())) {
+                bar.keyboardAway();
+            } else {
+                bar.activity.onBackPressed(); // Firefox's own back, as before.
+            }
+        }
+    }
+
+    // ---- Movement ----
+
+    private void show(float p) {
+        if (running != null) running.cancel();
+        progress = Math.max(0, Math.min(1, p));
+        panel.setTranslationX((progress - 1) * width);
+        flare.setTranslationX((progress - 1) * width);
+        // The flare starts at the panel's edge, so fade it out as the panel leaves.
+        flare.setAlpha(progress);
+        scrim.setAlpha(progress);
+    }
+
+    private void settle(boolean toOpen) {
+        if (host == null) return;
+        if (running != null) running.cancel();
+        open = toOpen;
+        if (!toOpen) keyboardAway();
+        if (Build.VERSION.SDK_INT == 33) {
+            if (toOpen && backWhileOpen == null) {
+                OnBackInvokedCallback callback = () -> settle(false);
+                activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                        OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback);
+                backWhileOpen = callback;
+            } else if (!toOpen && backWhileOpen != null) {
+                activity.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                        (OnBackInvokedCallback) backWhileOpen);
+                backWhileOpen = null;
+            }
+        }
+        ValueAnimator a = ValueAnimator.ofFloat(progress, toOpen ? 1 : 0);
+        a.setDuration((long) (180 + 200 * Math.abs((toOpen ? 1 : 0) - progress)));
+        a.setInterpolator(Motion.EASE);
+        a.addUpdateListener(v -> {
+            progress = (float) v.getAnimatedValue();
+            panel.setTranslationX((progress - 1) * width);
+            flare.setTranslationX((progress - 1) * width);
+            flare.setAlpha(progress);
+            scrim.setAlpha(progress);
+            if (progress == 0 && !open) host.setVisibility(View.GONE);
+        });
+        running = a;
+        a.start();
+    }
+
+    private void keyboardAway() {
+        ((InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE))
+                .hideSoftInputFromWindow(root.getWindowToken(), 0);
+    }
+
+    // ---- Building ----
+
+    private int mix(int a, int b, float t) {
+        return Color.rgb((int) (Color.red(a) * (1 - t) + Color.red(b) * t),
+                (int) (Color.green(a) * (1 - t) + Color.green(b) * t),
+                (int) (Color.blue(a) * (1 - t) + Color.blue(b) * t));
+    }
+
+    private int px(float value) { return (int) (value * dp); }
+
+    private GradientDrawable round(int color, float radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(radius * dp);
+        return d;
+    }
+
+    private Drawable press(Drawable back) {
+        return new RippleDrawable(android.content.res.ColorStateList.valueOf(0x33888888), back,
+                round(-1, 16));
+    }
+
+    /** Builds the drawer fresh, so it follows the current theme and corner settings. */
+    private void prepare() {
+        if (host != null) root.removeView(host);
+        boolean night = Reflect.night(activity);
+        surface = FirefoxMods.surfaceOf(activity);
+        primary = FirefoxMods.themed(activity, night ? android.R.color.system_accent1_200
+                : android.R.color.system_accent1_600, night ? 0xFFD0BCFF : 0xFF6750A4);
+        header = FirefoxMods.themed(activity, night ? android.R.color.system_accent2_800
+                : android.R.color.system_accent2_100, night ? 0xFF332D41 : 0xFFE8DEF8);
+        onTonal = FirefoxMods.themed(activity, night ? android.R.color.system_accent1_100
+                : android.R.color.system_accent1_900, night ? 0xFFEADDFF : 0xFF21005D);
+        rowColor = mix(surface, primary, 0.08f);
+        text = night ? 0xFFE6E1E5 : 0xFF1D1B20;
+
+        SharedPreferences mods = activity.getSharedPreferences("firefox_mods", Context.MODE_PRIVATE);
+        float r = mods.getInt("corners", 24) * dp;
+        boolean curved = mods.getInt("corner_style", 1) == 1;
+
+        // Sit between the status bar and the bars, flush with the address bar.
+        WindowInsets insets = root.getRootWindowInsets();
+        int top = insets == null ? 0 : insets.getStableInsetTop();
+        int bottom = insets == null ? 0 : insets.getStableInsetBottom();
+        View toolbar = FirefoxMods.find(activity, root, "composable_toolbar");
+        if (toolbar != null) {
+            int[] at = new int[2];
+            toolbar.getLocationInWindow(at);
+            if (at[1] < root.getHeight() / 2) top = at[1] + toolbar.getHeight();
+            else bottom = root.getHeight() - at[1];
+        }
+        width = Math.min(px(360), (int) (root.getWidth() * 0.78f));
+
+        host = new FrameLayout(activity) {
+            private float x, y;
+
+            @Override
+            public boolean onInterceptTouchEvent(MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    x = e.getX();
+                    y = e.getY();
+                }
+                return e.getActionMasked() == MotionEvent.ACTION_MOVE
+                        && x - e.getX() > px(12) && x - e.getX() > 1.5f * Math.abs(y - e.getY());
+            }
+
+            @Override
+            public boolean onTouchEvent(MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_MOVE && x - e.getX() > px(12)) {
+                    show(1 - (x - e.getX()) / width);
+                } else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                    // A drag closes past a quarter; a tap outside the drawer closes at once.
+                    settle(progress > 0.75f && (x - e.getX() > px(12) || x < width));
+                } else if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                    settle(true);
+                }
+                return true;
+            }
+        };
+        host.setElevation(16 * dp);
+
+        scrim = new View(activity);
+        scrim.setBackgroundColor(0x66000000);
+        host.addView(scrim, -1, -1);
+
+        panel = new LinearLayout(activity);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(surface);
+        panel.setClickable(true);
+        panel.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline o) {
+                // Extending past an edge leaves those corners square.
+                o.setRoundRect((int) -r, curved ? (int) -r : 0, v.getWidth(), v.getHeight(), r);
+            }
+        });
+        panel.setClipToOutline(true);
+        host.addView(panel, new FrameLayout.LayoutParams(width, -1));
+
+        // The same inward curve as under the address bar, where drawer and bar meet.
+        flare = new View(activity) {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                paint.setColor(surface);
+                Path path = new Path();
+                path.moveTo(0, 0);
+                path.lineTo(r, 0);
+                path.arcTo(new RectF(0, 0, 2 * r, 2 * r), 270, -90);
+                path.close();
+                canvas.drawPath(path, paint);
+            }
+        };
+        if (curved) {
+            FrameLayout.LayoutParams at = new FrameLayout.LayoutParams((int) r, (int) r);
+            at.leftMargin = width;
+            host.addView(flare, at);
+        }
+
+        LinearLayout head = new LinearLayout(activity);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setPadding(px(18), px(16), px(14), px(14));
+        head.setBackground(round(header, 24));
+        head.addView(label("Bookmarks & Favorites", 20, onTonal));
+        LinearLayout tools = new LinearLayout(activity);
+        tools.setPadding(0, px(14), 0, 0);
+        search = new EditText(activity);
+        search.setSingleLine(true);
+        search.setTextSize(15);
+        search.setTextColor(text);
+        search.setHintTextColor(mix(header, text, 0.6f));
+        search.setHint("Search");
+        search.setPadding(px(16), 0, px(16), 0);
+        GradientDrawable field = round(Color.TRANSPARENT, 22);
+        field.setStroke(px(1), mix(header, text, 0.5f));
+        search.setBackground(field);
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) { render(); }
+            public void afterTextChanged(Editable s) {}
+        });
+        tools.addView(search, new LinearLayout.LayoutParams(0, px(42), 1));
+        tools.addView(tool("M3 6h6l2 2h10v11H3z", "All folders", () -> {
+            allFolders = !allFolders;
+            folder = null;
+            render();
+        }));
+        tools.addView(tool("M12 8a4M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2"
+                + "M17 17l2 2M5 19l2-2M17 7l2-2", "Settings", () -> link("settings")));
+        head.addView(tools);
+        LinearLayout.LayoutParams headAt = new LinearLayout.LayoutParams(-1, -2);
+        headAt.setMargins(px(12), px(12), px(12), 0);
+        panel.addView(head, headAt);
+
+        ScrollView scroll = new ScrollView(activity);
+        list = new LinearLayout(activity);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(px(12), px(8), px(12), px(8));
+        scroll.addView(list);
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout foot = new LinearLayout(activity);
+        foot.setPadding(px(12), px(8), px(12), px(8));
+        foot.addView(button("Add current", true, 1.5f, this::addCurrent));
+        foot.addView(button("View all", false, 1f, () -> link("urls_bookmarks")));
+        foot.addView(button("Sync", false, 0.8f, () -> link("turn_on_sync")));
+        panel.addView(foot);
+
+        FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(-1, -1);
+        place.topMargin = top;
+        place.bottomMargin = bottom;
+        root.addView(host, place);
+        progress = 0;
+        folder = null;
+        allFolders = false;
+        render();
+        show(0);
+        load();
+    }
+
+    private TextView label(String value, int size, int color) {
+        TextView v = new TextView(activity);
+        v.setText(value);
+        v.setTextSize(size);
+        v.setTextColor(color);
+        v.setSingleLine(true);
+        v.setEllipsize(TextUtils.TruncateAt.END);
+        return v;
+    }
+
+    private View button(String name, boolean filled, float weight, Runnable action) {
+        TextView v = label(name, 14, onTonal);
+        v.setGravity(Gravity.CENTER);
+        GradientDrawable back = round(filled ? header : surface, 24);
+        if (!filled) back.setStroke(px(1), mix(surface, text, 0.4f));
+        v.setBackground(press(back));
+        v.setOnClickListener(x -> action.run());
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(0, px(44), weight);
+        at.setMargins(px(3), 0, px(3), 0);
+        v.setLayoutParams(at);
+        return v;
+    }
+
+    /** A 44 dp icon button. The icon is SVG-like path data on a 24 grid. */
+    private View tool(String data, String name, Runnable action) {
+        ImageView v = new ImageView(activity);
+        v.setImageDrawable(icon(data));
+        v.setScaleType(ImageView.ScaleType.CENTER);
+        v.setContentDescription(name);
+        v.setBackground(press(round(mix(header, primary, 0.15f), 14)));
+        v.setOnClickListener(x -> action.run());
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(px(42), px(42));
+        at.leftMargin = px(8);
+        v.setLayoutParams(at);
+        return v;
+    }
+
+    /** Understands the few path commands used here: M, h, v, l, H, V, z and a full circle. */
+    private Drawable icon(String data) {
+        Path path = new Path();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("([MLlHhVvaz])([^MLlHhVvaz]*)")
+                .matcher(data);
+        float x = 0, y = 0;
+        while (m.find()) {
+            String[] parts = m.group(2).trim().split("[ ,]+");
+            float[] n = new float[parts.length];
+            for (int i = 0; i < parts.length; i++) {
+                if (!parts[i].isEmpty()) n[i] = Float.parseFloat(parts[i]);
+            }
+            switch (m.group(1)) {
+                case "M": path.moveTo(x = n[0], y = n[1]); continue;
+                case "L": x = n[0]; y = n[1]; break;
+                case "l": x += n[0]; y += n[1]; break;
+                case "H": x = n[0]; break;
+                case "h": x += n[0]; break;
+                case "V": y = n[0]; break;
+                case "v": y += n[0]; break;
+                case "a": path.addCircle(x, y + n[0], n[0], Path.Direction.CW); continue;
+                default: path.close(); continue;
+            }
+            path.lineTo(x, y);
+        }
+        ShapeDrawable d = new ShapeDrawable(new android.graphics.drawable.shapes.PathShape(path, 24, 24));
+        Paint p = d.getPaint();
+        p.setAntiAlias(true);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        p.setColor(onTonal);
+        d.setIntrinsicWidth(px(20));
+        d.setIntrinsicHeight(px(20));
+        return d;
+    }
+
+    // ---- Contents ----
+
+    private void render() {
+        if (list == null) return;
+        list.removeAllViews();
+        String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
+        if (!query.isEmpty()) {
+            int count = 0;
+            for (Item i : all()) {
+                if (!i.folder && (i.title + " " + i.url).toLowerCase(Locale.ROOT).contains(query)) {
+                    link(i);
+                    if (++count == 60) break;
+                }
+            }
+            if (count == 0) note("No bookmarks match");
+        } else if ("starred".equals(folder)) {
+            row("‹  Starred", null, () -> { folder = null; render(); });
+            for (Item i : saved("star")) link(i);
+            if (saved("star").isEmpty()) note("Tap Add current to keep a page here");
+        } else if (folder != null) {
+            String up = null, name = "Folder";
+            for (Item i : bookmarks) {
+                if (i.id.equals(folder)) { up = i.parent; name = i.title; }
+            }
+            final String parent = up == null || up.startsWith("root") ? null : up;
+            row("‹  " + name, null, () -> { folder = parent; render(); });
+            for (Item i : bookmarks) {
+                if (folder.equals(i.parent)) entry(i);
+            }
+        } else if (allFolders) {
+            for (Item i : bookmarks) if (i.folder) entry(i);
+        } else {
+            favorites();
+            row("★  Starred", "›", () -> { folder = "starred"; render(); });
+            // The built-in folders (mobile, toolbar, menu, other) and the folders in them.
+            for (Item i : bookmarks) {
+                if (i.folder && (builtIn(i.id) != null || builtIn(i.parent) != null)) entry(i);
+            }
+            List<Item> recent = new ArrayList<>();
+            for (Item i : bookmarks) if (!i.folder) recent.add(i);
+            Collections.sort(recent, (a, b) -> Long.compare(b.added, a.added));
+            for (Item i : recent.subList(0, Math.min(20, recent.size()))) link(i);
+        }
+    }
+
+    private static String builtIn(String id) {
+        if (id == null) return null;
+        switch (id) {
+            case "mobile______": return "Mobile Bookmarks";
+            case "toolbar_____": return "Bookmarks Toolbar";
+            case "menu________": return "Bookmarks Menu";
+            case "unfiled_____": return "Other Bookmarks";
+            default: return null;
+        }
+    }
+
+    private List<Item> all() {
+        List<Item> found = new ArrayList<>(saved("star"));
+        found.addAll(bookmarks);
+        return found;
+    }
+
+    private void note(String message) {
+        TextView v = label(message, 13, mix(surface, text, 0.65f));
+        v.setSingleLine(false);
+        v.setPadding(px(12), px(14), px(12), px(14));
+        list.addView(v);
+    }
+
+    private TextView row(String title, String end, Runnable action) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(px(14), 0, px(16), 0);
+        row.setBackground(press(round(rowColor, 14)));
+        TextView name = label(title, 15, text);
+        row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        if (end != null) row.addView(label(end, 20, text));
+        row.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, px(48));
+        at.topMargin = px(6);
+        list.addView(row, at);
+        return name;
+    }
+
+    private void entry(Item i) {
+        if (!i.folder) link(i);
+        else row(i.title, "›", () -> { folder = i.id; allFolders = false; render(); });
+    }
+
+    private void link(Item i) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(px(12), 0, px(12), 0);
+        row.setBackground(press(round(surface, 14)));
+        row.addView(tile(i.url, 28, 8));
+        TextView name = label(i.title, 15, text);
+        name.setPadding(px(12), 0, 0, 0);
+        row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        row.setOnClickListener(v -> visit(i.url));
+        row.setOnLongClickListener(v -> {
+            // Hold to add to favorites; on Starred, hold to remove.
+            if ("starred".equals(folder)) change("star", i, false);
+            else change("fav", i, true);
+            return true;
+        });
+        list.addView(row, new LinearLayout.LayoutParams(-1, px(48)));
+    }
+
+    private void favorites() {
+        TextView title = label("Quick Favorites", 15, text);
+        title.setPadding(px(10), px(8), 0, px(8));
+        list.addView(title);
+        List<Item> items = saved("fav");
+        LinearLayout line = null;
+        for (int n = 0; n < items.size(); n++) {
+            if (n % 4 == 0) list.addView(line = new LinearLayout(activity));
+            Item i = items.get(n);
+            LinearLayout cell = new LinearLayout(activity);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setPadding(0, px(4), 0, px(8));
+            cell.addView(tile(i.url, 54, 16));
+            TextView name = label(i.title, 11, text);
+            name.setGravity(Gravity.CENTER);
+            name.setPadding(px(2), px(6), px(2), 0);
+            cell.addView(name, -1, -2);
+            cell.setOnClickListener(v -> visit(i.url));
+            cell.setOnLongClickListener(v -> {
+                change("fav", i, false);
+                return true;
+            });
+            line.addView(cell, new LinearLayout.LayoutParams((width - px(24)) / 4, -2));
+        }
+    }
+
+    /** The site's icon on a tonal square, or its first letter until the icon arrives. */
+    private View tile(String url, int size, int radius) {
+        String host = Uri.parse(url).getHost();
+        String key = host == null ? url : host;
+        String shown = key.startsWith("www.") ? key.substring(4) : key;
+        TextView letter = label(shown.isEmpty() ? "?" : shown.substring(0, 1).toUpperCase(),
+                size / 3 + 4, onTonal);
+        letter.setGravity(Gravity.CENTER);
+        ImageView image = new ImageView(activity);
+        image.setPadding(px(size / 5f), px(size / 5f), px(size / 5f), px(size / 5f));
+        FrameLayout tile = new FrameLayout(activity);
+        tile.setBackground(round(mix(surface, primary, 0.12f), radius));
+        tile.addView(letter, -1, -1);
+        tile.addView(image, -1, -1);
+        tile.setLayoutParams(new LinearLayout.LayoutParams(px(size), px(size)));
+        Bitmap cached = ICONS.get(key);
+        if (cached != null) {
+            image.setImageBitmap(cached);
+            letter.setVisibility(View.INVISIBLE);
+        } else if (host != null && !ICONS.containsKey(key)) {
+            ICONS.put(key, null); // Ask each site once.
+            NET.execute(() -> {
+                Bitmap icon = fetch("https://" + key + "/apple-touch-icon.png");
+                if (icon == null) icon = fetch("https://" + key + "/favicon.ico");
+                Bitmap got = icon;
+                main.post(() -> {
+                    if (got == null) return;
+                    ICONS.put(key, got);
+                    image.setImageBitmap(got);
+                    letter.setVisibility(View.INVISIBLE);
+                });
+            });
+        }
+        return tile;
+    }
+
+    private static Bitmap fetch(String address) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
+            c.setConnectTimeout(4000);
+            c.setReadTimeout(4000);
+            try (InputStream in = c.getInputStream()) {
+                Bitmap b = BitmapFactory.decodeStream(in);
+                return b == null || b.getWidth() <= 192 ? b
+                        : Bitmap.createScaledBitmap(b, 128, 128, true);
+            } finally {
+                c.disconnect();
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ---- Actions ----
+
+    private void visit(String url) {
+        settle(false);
+        activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                .setPackage(activity.getPackageName()));
+    }
+
+    /** Opens one of Firefox's own screens. The scheme differs between release channels. */
+    private void link(String screen) {
+        settle(false);
+        for (String scheme : new String[] {"firefox", "fenix-nightly", "firefox-beta", "fenix"}) {
+            try {
+                activity.startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse(scheme + "://" + screen)).setPackage(activity.getPackageName()));
+                return;
+            } catch (android.content.ActivityNotFoundException ignored) {
+                // Try the next channel's scheme.
+            }
+        }
+    }
+
+    private void addCurrent() {
+        String[] page = ShareRow.page();
+        if (page == null) {
+            Toast.makeText(activity, "Open a website first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        change("star", new Item(page[1].isEmpty() ? page[0] : page[1], page[0]), true);
+    }
+
+    /** The sidebar's own lists, stored as [title, url] pairs. */
+    private List<Item> saved(String key) {
+        String start = "[]";
+        if (key.equals("fav")) {
+            start = "[[\"Wikipedia\",\"https://wikipedia.org\"],[\"GitHub\",\"https://github.com\"],"
+                    + "[\"Reddit\",\"https://www.reddit.com\"],[\"YouTube\",\"https://youtube.com\"],"
+                    + "[\"MDN Web Docs\",\"https://developer.mozilla.org\"],"
+                    + "[\"StackOverflow\",\"https://stackoverflow.com\"],"
+                    + "[\"NYTimes\",\"https://www.nytimes.com\"],"
+                    + "[\"DuckDuckGo\",\"https://duckduckgo.com\"]]";
+        }
+        List<Item> items = new ArrayList<>();
+        try {
+            JSONArray all = new JSONArray(
+                    activity.getSharedPreferences(PREFS, 0).getString(key, start));
+            for (int i = 0; i < all.length(); i++) {
+                items.add(new Item(all.getJSONArray(i).getString(0), all.getJSONArray(i).getString(1)));
+            }
+        } catch (org.json.JSONException e) {
+            android.util.Log.w("FirefoxMods", "Could not read the sidebar's list", e);
+        }
+        return items;
+    }
+
+    private void change(String key, Item item, boolean add) {
+        JSONArray out = new JSONArray();
+        for (Item i : saved(key)) {
+            if (!i.url.equals(item.url)) out.put(new JSONArray().put(i.title).put(i.url));
+        }
+        if (add) out.put(new JSONArray().put(item.title).put(item.url));
+        activity.getSharedPreferences(PREFS, 0).edit().putString(key, out.toString()).apply();
+        Toast.makeText(activity, (add ? "Added to " : "Removed from ")
+                + (key.equals("fav") ? "favorites" : "Starred"), Toast.LENGTH_SHORT).show();
+        render();
+    }
+
+    /**
+     * Reads Firefox's bookmarks from a copy. The live database is never opened here: a second
+     * SQLite in the same process can drop Firefox's file locks. "cp" runs in its own process.
+     */
+    private void load() {
+        DISK.execute(() -> {
+            File from = new File(activity.getFilesDir(), "places.sqlite");
+            if (!from.exists()) return;
+            File dir = new File(activity.getCacheDir(), "fxmods_sidebar");
+            dir.mkdirs();
+            File copy = new File(dir, "places.copy");
+            List<Item> found = new ArrayList<>();
+            try {
+                for (String end : new String[] {"", "-wal", "-shm"}) {
+                    new File(copy.getPath() + end).delete();
+                }
+                copy(from, copy);
+                File wal = new File(from.getPath() + "-wal");
+                if (wal.exists()) copy(wal, new File(copy.getPath() + "-wal"));
+                try (SQLiteDatabase db = SQLiteDatabase.openDatabase(copy.getPath(), null,
+                        SQLiteDatabase.OPEN_READWRITE
+                                | SQLiteDatabase.NO_LOCALIZED_COLLATORS);
+                     Cursor c = db.rawQuery("SELECT b.guid, p.guid, b.type, b.title, h.url,"
+                             + " b.dateAdded FROM moz_bookmarks b"
+                             + " JOIN moz_bookmarks p ON p.id = b.parent"
+                             + " LEFT JOIN moz_places h ON h.id = b.fk"
+                             + " WHERE b.type IN (1, 2) ORDER BY b.parent, b.position", null)) {
+                    while (c.moveToNext()) {
+                        Item i = new Item(c.getString(3), c.getString(4));
+                        i.id = c.getString(0);
+                        i.parent = c.getString(1);
+                        i.folder = c.getInt(2) == 2;
+                        i.added = c.getLong(5);
+                        if (builtIn(i.id) != null) i.title = builtIn(i.id);
+                        if (i.title == null || i.title.isEmpty()) i.title = i.folder ? "Folder" : i.url;
+                        if (i.folder || i.url != null) found.add(i);
+                    }
+                }
+                // Leave out empty desktop folders.
+                Set<String> used = new HashSet<>();
+                for (Item i : found) used.add(i.parent);
+                for (Iterator<Item> it = found.iterator(); it.hasNext(); ) {
+                    Item i = it.next();
+                    if (builtIn(i.id) != null && !i.id.startsWith("mobile") && !used.contains(i.id)) {
+                        it.remove();
+                    }
+                }
+            } catch (Exception e) {
+                android.util.Log.w("FirefoxMods", "Could not read bookmarks", e);
+                return;
+            }
+            main.post(() -> whenStill(found));
+        });
+    }
+
+    /** Never rebuilds the list in the middle of a slide, which would drop frames. */
+    private void whenStill(List<Item> found) {
+        if (running != null && running.isRunning() || progress > 0 && progress < 1) {
+            main.postDelayed(() -> whenStill(found), 50);
+            return;
+        }
+        bookmarks = found;
+        render();
+    }
+
+    private static void copy(File from, File to) throws Exception {
+        if (new ProcessBuilder("/system/bin/cp", from.getPath(), to.getPath()).start().waitFor() != 0) {
+            throw new java.io.IOException("cp failed");
+        }
+    }
+}
