@@ -76,10 +76,8 @@ public final class FirefoxMods {
     /** Loading line thickness, in tenths of a dp. */
     private static final String PROGRESS_WIDTH = "progress_width";
 
-    private static final String[] SHAPES = {"Pill", "Rounded", "Soft square", "Off (normal Firefox bar)",
-            "Search widget (pill and circle)"};
     private static final int[] CORNERS_DP = {40, 20, 10, 0, 40};
-    private static final String[] STYLES = {"Solid", "Tinted (wallpaper color)"};
+    private static final String[] STYLES = {"Solid", "Tinted (wallpaper color)", "Inset pill"};
 
     /** The settings each bar was last drawn with. */
     private static final WeakHashMap<View, String> APPLIED = new WeakHashMap<>();
@@ -176,7 +174,10 @@ public final class FirefoxMods {
 
             SharedPreferences mine = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
             // The glass style and transparency are gone.
-            if (mine.getInt(STYLE, 0) > 1) mine.edit().remove(STYLE).apply();
+            if (mine.getInt(STYLE, 0) > 2) mine.edit().remove(STYLE).apply();
+            // "Rounded" is gone, and the search widget is now a bar style.
+            if (mine.getInt(SHAPE, 0) == 4) mine.edit().putInt(SHAPE, 0).putInt(STYLE, 2).apply();
+            if (mine.getInt(SHAPE, 0) == 1) mine.edit().putInt(SHAPE, 2).apply();
             mine.edit().remove("transparency").apply();
 
             View root = activity.getWindow().getDecorView();
@@ -211,6 +212,11 @@ public final class FirefoxMods {
             header(activity, root);
             Backdrop.window(activity, surfaceOf(activity));
             Weather.update(activity, root);
+            if (Immersive.apply(activity, root)) {
+                Wedges w = WEDGES.get(root);
+                if (w != null) w.update(0, 0, 0, 0, false, 0, 0);
+                return true;
+            }
             style(activity, root);
             // Skip a frame with full-width rows, so they never visibly jump into place.
             return !moved;
@@ -656,7 +662,37 @@ public final class FirefoxMods {
         View bar = find(activity, root, "navigation_bar");
         if (bar == null || !(bar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
         if (hideForKeyboard(activity, root, bar)) return;
-        if (bar.getWidth() == 0 || bar.getHeight() == 0 || !(bar.getParent() instanceof View)) return;
+        if (!(bar.getParent() instanceof View)) return;
+        boolean sideways = Landscape.sideways(activity);
+        boolean custom = sideways && CORNERS_DP[prefs.getInt(SHAPE, 0)] > 0;
+        float density0 = activity.getResources().getDisplayMetrics().density;
+        if (sideways) {
+            // Portrait's forced height and look don't carry over.
+            APPLIED.remove(bar);
+            ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) bar.getLayoutParams();
+            Integer known = HEIGHTS.get(bar);
+            int tall = !custom ? ViewGroup.LayoutParams.WRAP_CONTENT
+                    : known != null ? known : (int) (56 * density0);
+            if (m.height != tall || m.leftMargin != 0 || m.bottomMargin != 0) {
+                m.height = tall;
+                m.leftMargin = m.rightMargin = m.bottomMargin = 0;
+                bar.setLayoutParams(m);
+                bar.setForeground(null);
+                bar.setBackground(null);
+                bar.setClipToOutline(false);
+                bar.setElevation(0);
+                shift(bar, 0);
+                if (bar instanceof ViewGroup && ((ViewGroup) bar).getChildCount() > 0) {
+                    ((ViewGroup) bar).getChildAt(0).setTranslationY(0);
+                }
+            }
+            bar.setAlpha(1f - hidden(bar));
+            Landscape.update(activity, root, bar, prefs, custom);
+            under(activity, root, custom, 0);
+            return;
+        }
+        Landscape.update(activity, root, bar, prefs, false);
+        if (bar.getWidth() == 0 || bar.getHeight() == 0) return;
         if (!HEIGHTS.containsKey(bar)) HEIGHTS.put(bar, bar.getHeight());
 
         // Fade out with Firefox's scroll animation, so no edge or gap strip stays on screen.
@@ -719,9 +755,9 @@ public final class FirefoxMods {
         });
         bar.setClipToOutline(floating);
         bar.setElevation(floating ? 6 * density : 0);
-        boolean widget = shape == 4 && find(activity, bar, "composable_toolbar") == null;
-        bar.setForeground(widget ? SearchWidget.foreground(bar)
-                : floating ? overlay(activity, look, radius) : null);
+        boolean widget = floating && look == 2 && find(activity, bar, "composable_toolbar") == null;
+        bar.setForeground(widget ? SearchWidget.foreground(bar, radius)
+                : floating && look < 2 ? overlay(activity, look, radius) : null);
 
         ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) bar.getLayoutParams();
         margins.leftMargin = margins.rightMargin = floating ? parent * (100 - width) / 200 : 0;
@@ -1008,12 +1044,11 @@ public final class FirefoxMods {
             paint.setColor(surface(getContext()));
             canvas.drawRoundRect(bar, round, round, paint);
             int look = prefs.getInt(STYLE, 0);
-            if (floating && look > 0) {
-                paint.setColor(look == 1 ? 0x228AB4F8 : 0x24FFFFFF);
+            if (floating && look == 1) {
+                paint.setColor(0x228AB4F8);
                 canvas.drawRoundRect(bar, round, round, paint);
             }
-            if (shape == 4) SearchWidget.frame(canvas, getContext(), bar,
-                    bar.left + bar.width() * 0.9f);
+            if (floating && look == 2) SearchWidget.frame(canvas, getContext(), bar, round);
             paint.setColor(night(getContext()) ? 0xFFFFFFFF : 0xFF1D1B20);
             paint.setTextSize(18 * dp);
             paint.setTextAlign(Paint.Align.CENTER);
@@ -1064,6 +1099,8 @@ public final class FirefoxMods {
             } else if (option.equals("weather_city")) {
                 if (state == null) Weather.choose(this);
                 else finish();
+            } else if (option.equals(SHAPE) || option.equals("sidebar")) {
+                Pages.show(this, option);
             } else {
                 edit(option);
             }
@@ -1223,7 +1260,7 @@ public final class FirefoxMods {
             int min = 0, max = 0, fallback = 0;
             if (key.equals(SHAPE)) {
                 title = "Bar shape";
-                names = SHAPES;
+                names = null;
             } else if (key.equals(STYLE)) {
                 title = "Bar style";
                 names = STYLES;
