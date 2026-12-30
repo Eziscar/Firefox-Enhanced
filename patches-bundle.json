@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-30T10:56:48",
-  "description": "## [1.1.9](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.1.8...v1.1.9) (2026-12-30)\n\n### 🐛 Bug Fixes\n\n* wallpaper ([1d72432](https://github.com/Eziscar/Firefox-Enhanced/commit/1d72432607a145bd6d28ea47ce2f1b02920d35f8))\n* wallpaper fixing ([0d33661](https://github.com/Eziscar/Firefox-Enhanced/commit/0d3366169c9a293df69de23834ab82188b7efbdb))",
-  "download_url": "https://github.com/Eziscar/Firefox-Enhanced/releases/download/v1.1.9/patches-1.1.9.mpp",
+  "created_at": "2026-12-30T19:05:54",
+  "description": "## [1.1.10](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.1.9...v1.1.10) (2026-12-30)\n\n### 🐛 Bug Fixes\n\n* bug fixes ([d142a35](https://github.com/Eziscar/Firefox-Enhanced/commit/d142a3562903b5c7df1796a90b45a6d968496806))",
+  "download_url": "https://github.com/Eziscar/Firefox-Enhanced/releases/download/v1.1.10/patches-1.1.10.mpp",
   "signature_download_url": "",
-  "version": "1.1.9"
+  "version": "1.1.10"
 }
