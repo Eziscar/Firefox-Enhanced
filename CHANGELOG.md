@@ -1,3 +1,10 @@
+## [1.1.9](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.1.8...v1.1.9) (2026-12-30)
+
+### 🐛 Bug Fixes
+
+* wallpaper ([1d72432](https://github.com/Eziscar/Firefox-Enhanced/commit/1d72432607a145bd6d28ea47ce2f1b02920d35f8))
+* wallpaper fixing ([0d33661](https://github.com/Eziscar/Firefox-Enhanced/commit/0d3366169c9a293df69de23834ab82188b7efbdb))
+
 ## [1.1.8](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.1.7...v1.1.8) (2026-12-30)
 
 ### 🐛 Bug Fixes
