@@ -1,3 +1,11 @@
+## [1.1.8](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.1.7...v1.1.8) (2026-12-30)
+
+### 🐛 Bug Fixes
+
+* compile error ([488a749](https://github.com/Eziscar/Firefox-Enhanced/commit/488a7497b4152194c8c52a894ba10e86a9a26966))
+* landscape ([0e4050b](https://github.com/Eziscar/Firefox-Enhanced/commit/0e4050b9e68d99b682e02cca930dda028d4ff258))
+* landscape and page ([1829587](https://github.com/Eziscar/Firefox-Enhanced/commit/182958752932b22cde195eb041b9b884c99be510))
+
 ## [1.1.7](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.1.6...v1.1.7) (2026-12-29)
 
 ### 🐛 Bug Fixes

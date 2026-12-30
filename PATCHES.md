@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.1.7** (`main`) · **45 patches** across **2 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.1.8** (`main`) · **47 patches** across **2 apps** · back to [README](README.md)
 
 ---
 
@@ -21,6 +21,7 @@
 | **Hide sponsored content** | Hides sponsored shortcuts, stories and suggestions. |
 | **Hold tabs button for new tab** | Holding the tabs button opens a new tab. Tapping it still opens the tabs. |
 | **Homepage menu, custom wallpapers and loading bar** | Homepage menu follows your menu choices, a Custom wallpaper section, and an optional thin loading bar along the address bar. |
+| **Landscape navigation bar** | Keeps the navigation bar filled in landscape, with three layouts. |
 | **Larger account row** | Bigger profile picture and email text on the account row in Settings. |
 | **Live alerts** | Shows downloads, private tabs and camera or microphone use as Android Live Updates (OnePlus Live Alerts). Needs Android 16 or newer. |
 | **Load shortcut icons** | Sharp shortcut icons that show at once from a saved copy and stay visible in light and dark mode. |
@@ -50,6 +51,7 @@
 | **Hide sponsored content** | Hides sponsored shortcuts, stories and suggestions. |
 | **Hold tabs button for new tab** | Holding the tabs button opens a new tab. Tapping it still opens the tabs. |
 | **Homepage menu, custom wallpapers and loading bar** | Homepage menu follows your menu choices, a Custom wallpaper section, and an optional thin loading bar along the address bar. |
+| **Landscape navigation bar** | Keeps the navigation bar filled in landscape, with three layouts. |
 | **Larger account row** | Bigger profile picture and email text on the account row in Settings. |
 | **Live alerts** | Shows downloads, private tabs and camera or microphone use as Android Live Updates (OnePlus Live Alerts). Needs Android 16 or newer. |
 | **Load shortcut icons** | Sharp shortcut icons that show at once from a saved copy and stay visible in light and dark mode. |
