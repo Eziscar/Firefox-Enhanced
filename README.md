@@ -18,12 +18,12 @@ Click the button below, or manually add this repo url to Morphe Manager: https:/
 ## 🩹 Patches list
 
 <!-- PATCHES_START -->
-> **[v1.1.10](https://github.com/Eziscar/Firefox-Enhanced/releases/tag/v1.1.10)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**47 patches** across **2 apps**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.2.0](https://github.com/Eziscar/Firefox-Enhanced/releases/tag/v1.2.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**49 patches** across **2 apps**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|
-| 1 | [**Firefox**](PATCHES.md#firefox-orgmozillafirefox) | 23 | `experimental 162.0.3`, `experimental 161.0.1` | [`org.mozilla.firefox`](https://play.google.com/store/apps/details?id=org.mozilla.firefox) |
-| 2 | [**Firefox Nightly**](PATCHES.md#firefox-nightly-orgmozillafenix) | 24 | — | [`org.mozilla.fenix`](https://play.google.com/store/apps/details?id=org.mozilla.fenix) |
+| 1 | [**Firefox**](PATCHES.md#firefox-orgmozillafirefox) | 24 | `experimental 162.0.3`, `experimental 161.0.1` | [`org.mozilla.firefox`](https://play.google.com/store/apps/details?id=org.mozilla.firefox) |
+| 2 | [**Firefox Nightly**](PATCHES.md#firefox-nightly-orgmozillafenix) | 25 | — | [`org.mozilla.fenix`](https://play.google.com/store/apps/details?id=org.mozilla.fenix) |
 <!-- PATCHES_END -->
 
 ### 🛠️ Building locally

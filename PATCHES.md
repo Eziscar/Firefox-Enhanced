@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.1.10** (`main`) · **47 patches** across **2 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.2.0** (`main`) · **49 patches** across **2 apps** · back to [README](README.md)
 
 ---
 
@@ -28,6 +28,7 @@
 | **Material You messages** | Shows short pop-up messages in your Material You colors, without the Firefox icon. |
 | **Option to remove menu labels** | Adds a switch under the hidden sections on the Customize menu screen that leaves only icons on the menu's icon rows. |
 | **Remove divider lines** | Removes the gray lines in Settings, on the toolbars and in other Compose screens. |
+| **Shortcuts page** | Turn shortcuts, their names and their circles on or off. |
 | **Smooth motion and suggestion cards** | Animated pages and toolbars, and address bar suggestions in Material You cards. |
 | **Smoother tab swipe** | A thinner gap, softer motion and matching bars when swiping between tabs. |
 | **Start with a new tab** | Adds an opening screen option that closes all previous tabs when Firefox starts. |
@@ -59,6 +60,7 @@
 | **Option to remove menu labels** | Adds a switch under the hidden sections on the Customize menu screen that leaves only icons on the menu's icon rows. |
 | **Regular Firefox name and icon** | Makes Nightly look like regular Firefox. |
 | **Remove divider lines** | Removes the gray lines in Settings, on the toolbars and in other Compose screens. |
+| **Shortcuts page** | Turn shortcuts, their names and their circles on or off. |
 | **Smooth motion and suggestion cards** | Animated pages and toolbars, and address bar suggestions in Material You cards. |
 | **Smoother tab swipe** | A thinner gap, softer motion and matching bars when swiping between tabs. |
 | **Start with a new tab** | Adds an opening screen option that closes all previous tabs when Firefox starts. |
