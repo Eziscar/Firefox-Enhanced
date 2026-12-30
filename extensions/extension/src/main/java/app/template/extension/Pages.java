@@ -32,8 +32,12 @@ final class Pages {
     }
 
     static void show(Activity a, String option) {
+        if (option.equals("sidebar")) {
+            Sidebar.settingsPage(a);
+            return;
+        }
         Pages p = new Pages(a);
-        if (option.equals("sidebar")) p.sidebar(); else p.shape();
+        p.shape();
         Dialog d = new Dialog(a, p.night ? android.R.style.Theme_DeviceDefault_NoActionBar
                 : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
         ScrollView scroll = new ScrollView(a);
@@ -99,25 +103,5 @@ final class Pages {
                 new String[] {"Corner floating pill", "Dual corner pills", "Boxy bottom bar"},
                 new String[] {"One pill at the bottom right", "Three buttons left, two right",
                         "Docked full width, with an address pill"});
-    }
-
-    private void toggle(String key, boolean usual, String name, String detail) {
-        SharedPreferences prefs = a.getSharedPreferences("fxmods_sidebar", 0);
-        Switch s = row(new Switch(a), name, detail);
-        int[][] states = {{android.R.attr.state_checked}, {}};
-        s.setThumbTintList(new ColorStateList(states, new int[] {accent, soft}));
-        s.setTrackTintList(new ColorStateList(states, new int[] {accent & 0x66FFFFFF, soft & 0x44FFFFFF}));
-        s.setChecked(prefs.getBoolean(key, usual));
-        s.setOnCheckedChangeListener((v, on) -> prefs.edit().putBoolean(key, on).apply());
-    }
-
-    private void sidebar() {
-        title("Sidebar", 28, text);
-        toggle("enabled", true, "Sidebar", "Swipe in from the screen edge");
-        toggle("right", false, "Open from the right", "Off opens from the left");
-        toggle("messages", true, "Messages", "Short notes after you add or remove something");
-        toggle("high", false, "Swipe higher up", "Open from nearer the top");
-        toggle("tabs", true, "Open tabs", "List tabs below the bookmarks");
-        toggle("favorites", true, "Quick Favorites", "Site icons at the top");
     }
 }

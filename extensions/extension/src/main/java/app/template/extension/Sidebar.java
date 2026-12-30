@@ -360,7 +360,7 @@ public final class Sidebar {
     }
 
     private void open(String next) {
-        search.setText("");
+        if (search != null) search.setText("");
         page = next;
         render();
     }
@@ -456,8 +456,7 @@ public final class Sidebar {
         return new RippleDrawable(android.content.res.ColorStateList.valueOf(0x33888888), back, null);
     }
 
-    private void build() {
-        if (host != null) root.removeView(host);
+    private void colors() {
         boolean night = Reflect.night(activity);
         surface = FirefoxMods.surfaceOf(activity);
         primary = FirefoxMods.themed(activity, night ? android.R.color.system_accent1_200
@@ -471,6 +470,46 @@ public final class Sidebar {
         rowColor = mix(surface, primary, night ? 0.08f : 0.07f);
         text = night ? 0xFFE6E1E5 : 0xFF1D1B20;
         soft = mix(rowColor, text, 0.65f);
+    }
+
+    /** True when the settings are opened from Firefox's settings, without the panel. */
+    private boolean standalone;
+
+    /** The sidebar's own settings screen, full page. */
+    static void settingsPage(Activity a) {
+        Sidebar s = new Sidebar(a);
+        s.standalone = true;
+        s.colors();
+        s.corner = a.getSharedPreferences("firefox_mods", 0).getInt("corners", 24);
+        s.list = new LinearLayout(a);
+        s.list.setOrientation(LinearLayout.VERTICAL);
+        s.list.setPadding(s.px(16), 0, s.px(16), s.px(24));
+        TextView heading = s.label("Sidebar", 28, s.text);
+        heading.setPadding(s.px(24), s.px(24), s.px(24), 0);
+        LinearLayout all = new LinearLayout(a);
+        all.setOrientation(LinearLayout.VERTICAL);
+        all.addView(heading);
+        all.addView(s.list);
+        ScrollView scroll = new ScrollView(a);
+        scroll.setFitsSystemWindows(true);
+        scroll.setBackgroundColor(s.surface);
+        scroll.addView(all);
+        android.app.Dialog d = new android.app.Dialog(a, Reflect.night(a)
+                ? android.R.style.Theme_DeviceDefault_NoActionBar
+                : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+        d.setContentView(scroll);
+        d.setOnDismissListener(x -> a.finish());
+        d.show();
+        d.getWindow().setLayout(-1, -1);
+        s.page = "settings";
+        s.render();
+        s.load();
+    }
+
+    private void build() {
+        if (host != null) root.removeView(host);
+        boolean night = Reflect.night(activity);
+        colors();
 
         SharedPreferences mods = activity.getSharedPreferences("firefox_mods", Context.MODE_PRIVATE);
         View start = FirefoxMods.find(activity, root, "homepageView");
@@ -779,6 +818,16 @@ public final class Sidebar {
         if (list == null) return;
         list.removeAllViews();
         group.clear();
+        if (standalone) {
+            if ("folders".equals(page)) {
+                row("M19 12H5M11 6l-6 6l6 6", "Back", null, null, () -> open("settings"));
+                chooseFolders();
+            } else {
+                settings();
+            }
+            seal();
+            return;
+        }
         String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
         boolean customizing = page != null && query.isEmpty();
         if (!flag("bookmarks", true)) query = "";
@@ -1097,16 +1146,18 @@ public final class Sidebar {
             boolean on = !flag(key, usual);
             activity.getSharedPreferences(PREFS, 0).edit().putBoolean(key, on).apply();
             knob.set(on);
-            if (key.equals("title")) title.setVisibility(on ? View.VISIBLE : View.GONE);
+            if (key.equals("title") && title != null) title.setVisibility(on ? View.VISIBLE : View.GONE);
             if (key.equals("high")) root.invalidate();
             if (key.equals("right")) {
-                settle(false);
+                if (!standalone) settle(false);
                 root.invalidate();
             }
         });
     }
 
     private void settings() {
+        section("General");
+        toggle("Sidebar", "Swipe in from the screen edge", "enabled", true);
         section("Appearance");
         toggle("Small icons", "Five favorites in a row", "small", true);
         toggle("Icon names", "Show a name under each favorite", "names", true);
@@ -1295,7 +1346,7 @@ public final class Sidebar {
 
     /** Opens one of Firefox's own screens. The scheme differs between release channels. */
     private void link(String screen) {
-        settle(false);
+        if (!standalone) settle(false);
         for (String scheme : new String[] {"firefox", "fenix-nightly", "firefox-beta", "fenix"}) {
             try {
                 activity.startActivity(new Intent(Intent.ACTION_VIEW,

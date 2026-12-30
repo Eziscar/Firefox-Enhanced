@@ -258,6 +258,22 @@ public final class FirefoxMods {
         return id == 0 ? null : root.findViewById(id);
     }
 
+    /** Every view with this id: the homepage and websites can each have their own bar. */
+    static List<View> all(Activity activity, View root, String name) {
+        List<View> found = new ArrayList<>();
+        find(activity, root, name);
+        Integer id = IDS.get(name);
+        if (id != null && id != 0) collect(root, id, found);
+        return found;
+    }
+
+    private static void collect(View view, int id, List<View> found) {
+        if (view.getId() == id) found.add(view);
+        if (!(view instanceof ViewGroup)) return;
+        ViewGroup group = (ViewGroup) view;
+        for (int i = 0; i < group.getChildCount(); i++) collect(group.getChildAt(i), id, found);
+    }
+
     private static final WeakHashMap<View, Drawable> CARDS = new WeakHashMap<>();
     private static final WeakHashMap<View, String> CARD_STATE = new WeakHashMap<>();
 
@@ -659,9 +675,18 @@ public final class FirefoxMods {
 
         ShareRow.update(activity, root);
 
-        View bar = find(activity, root, "navigation_bar");
-        if (bar == null || !(bar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
-        if (hideForKeyboard(activity, root, bar)) return;
+        View bar = null;
+        for (View one : all(activity, root, "navigation_bar")) {
+            if (one.isShown()) bar = one;
+        }
+        if (bar == null || !(bar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) {
+            Landscape.hide(activity);
+            return;
+        }
+        if (hideForKeyboard(activity, root, bar)) {
+            Landscape.hide(activity);
+            return;
+        }
         if (!(bar.getParent() instanceof View)) return;
         boolean sideways = Landscape.sideways(activity);
         boolean custom = sideways && CORNERS_DP[prefs.getInt(SHAPE, 0)] > 0;
