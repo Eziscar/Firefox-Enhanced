@@ -966,7 +966,7 @@ public final class Sidebar {
 
     private void section(String name) {
         seal();
-        TextView v = label(name, 13, primary);
+        TextView v = label(name, standalone ? 14 : 13, primary);
         v.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         v.setPadding(px(8), px(18), 0, px(8));
         list.addView(v);
@@ -1000,9 +1000,11 @@ public final class Sidebar {
         LinearLayout words = new LinearLayout(activity);
         words.setOrientation(LinearLayout.VERTICAL);
         words.setPadding(lead == null ? px(4) : px(14), 0, px(8), 0);
-        words.addView(label(name, 15, text));
+        // Settings rows use Firefox's own sizes; the bookmark list stays compact.
+        boolean setting = standalone || "settings".equals(page) || "folders".equals(page);
+        words.addView(label(name, setting ? 16 : 15, text));
         if (detail != null) {
-            TextView second = label(detail, 12, soft);
+            TextView second = label(detail, setting ? 14 : 12, soft);
             second.setSingleLine(false);
             words.addView(second);
         }
@@ -1156,6 +1158,7 @@ public final class Sidebar {
     }
 
     private void settings() {
+        list.addView(new Mock(activity, Mock.SIDEBAR), new LinearLayout.LayoutParams(-1, px(300)));
         section("General");
         toggle("Sidebar", "Swipe in from the screen edge", "enabled", true);
         section("Appearance");

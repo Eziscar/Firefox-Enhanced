@@ -692,31 +692,14 @@ public final class FirefoxMods {
         boolean custom = sideways && CORNERS_DP[prefs.getInt(SHAPE, 0)] > 0;
         float density0 = activity.getResources().getDisplayMetrics().density;
         if (sideways) {
-            // Portrait's forced height and look don't carry over.
+            // Portrait's forced size and look don't carry over.
             APPLIED.remove(bar);
-            ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) bar.getLayoutParams();
-            Integer known = HEIGHTS.get(bar);
-            int tall = !custom ? ViewGroup.LayoutParams.WRAP_CONTENT
-                    : known != null ? known : (int) (56 * density0);
-            if (m.height != tall || m.leftMargin != 0 || m.bottomMargin != 0) {
-                m.height = tall;
-                m.leftMargin = m.rightMargin = m.bottomMargin = 0;
-                bar.setLayoutParams(m);
-                bar.setForeground(null);
-                bar.setBackground(null);
-                bar.setClipToOutline(false);
-                bar.setElevation(0);
-                shift(bar, 0);
-                if (bar instanceof ViewGroup && ((ViewGroup) bar).getChildCount() > 0) {
-                    ((ViewGroup) bar).getChildAt(0).setTranslationY(0);
-                }
-            }
+            shift(bar, 0);
             bar.setAlpha(1f - hidden(bar));
-            Landscape.update(activity, root, bar, prefs, custom);
-            under(activity, root, custom, 0);
+            under(activity, root, Landscape.apply(activity, root, bar, prefs, custom), 0);
             return;
         }
-        Landscape.update(activity, root, bar, prefs, false);
+        Landscape.portrait(activity, bar);
         if (bar.getWidth() == 0 || bar.getHeight() == 0) return;
         if (!HEIGHTS.containsKey(bar)) HEIGHTS.put(bar, bar.getHeight());
 
@@ -948,7 +931,7 @@ public final class FirefoxMods {
     }
 
     /** Two small corner pieces drawn just past the address bar. */
-    private static final class Wedges extends Drawable {
+    static final class Wedges extends Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private String last = "";
         private float x, y, w, r, fill;
@@ -1012,79 +995,6 @@ public final class FirefoxMods {
     }
 
     /** A small drawing of the browser that follows the current settings. */
-    private static final class Preview extends View {
-        private final SharedPreferences prefs;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        Preview(Context context, SharedPreferences prefs) {
-            super(context);
-            this.prefs = prefs;
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float dp = getResources().getDisplayMetrics().density;
-            float w = getWidth(), h = getHeight();
-            paint.setColor(0xFF6F8FB0);
-            canvas.drawRect(0, 0, w, h, paint);
-
-            // Address bar.
-            float top = 40 * dp;
-            float r = prefs.getInt(CORNERS, 24) * dp;
-            int base = surface(getContext());
-            int accent = Build.VERSION.SDK_INT >= 31
-                    ? themed(getContext(), android.R.color.system_accent1_300, 0xFF8AB4F8) : 0xFF8AB4F8;
-            int design = prefs.getInt(CORNER_STYLE, 1);
-            paint.setColor(base);
-            canvas.drawRect(0, 0, w, top, paint);
-            int line = Reflect.system(getContext(), Reflect.night(getContext())
-                    ? "system_accent1_200" : "system_accent1_600", 0xFF7B61FF);
-            int progress = prefs.getInt(PROGRESS, 0);
-            float thick = prefs.getInt(PROGRESS_WIDTH, progress == 0 ? 30 : 20) / 10f;
-            if (progress == 0) {
-                float side = design == 1 ? r : 0;
-                LoadingBar.line(canvas, side, top, w - 2 * side, 0, false, line, -thick, thick, 60);
-            }
-            if (design == 1) {
-                paint.setColor(base);
-                Wedges.draw(canvas, paint, 0, top, w, r, true);
-            }
-            if (progress == 1) {
-                LoadingBar.line(canvas, 0, top, w, design == 1 ? r : 0, true, line, 0, thick, 60);
-            }
-            paint.setColor((accent & 0x00FFFFFF) | 0x40000000);
-            RectF box = new RectF(24 * dp, 7 * dp, w - 24 * dp, top - 5 * dp);
-            canvas.drawRoundRect(box, 14 * dp, 14 * dp, paint);
-            if (progress == 2) LoadingBar.around(canvas, box, line, thick, 60);
-            if (progress == 3) LoadingBar.inside(canvas, box, line, thick, 60);
-
-            // Navigation bar.
-            int shape = prefs.getInt(SHAPE, 0);
-            boolean floating = CORNERS_DP[shape] > 0;
-            float side = floating ? w * (100 - prefs.getInt(WIDTH, 92)) / 200 : 0;
-            float bottom = h - (floating ? prefs.getInt(GAP, 8) * dp : 0);
-            float height = (48 + prefs.getInt(HEIGHT, 0)) * dp;
-            float round = Math.min(CORNERS_DP[shape] * dp, height / 2);
-            RectF bar = new RectF(side, bottom - height, w - side, bottom);
-            paint.setColor(surface(getContext()));
-            canvas.drawRoundRect(bar, round, round, paint);
-            int look = prefs.getInt(STYLE, 0);
-            if (floating && look == 1) {
-                paint.setColor(0x228AB4F8);
-                canvas.drawRoundRect(bar, round, round, paint);
-            }
-            if (floating && look == 2) SearchWidget.frame(canvas, getContext(), bar, round);
-            paint.setColor(night(getContext()) ? 0xFFFFFFFF : 0xFF1D1B20);
-            paint.setTextSize(18 * dp);
-            paint.setTextAlign(Paint.Align.CENTER);
-            String[] icons = {"\u2039", "\u203A", "+", "\u25A2", "\u22EE"};
-            for (int i = 0; i < icons.length; i++) {
-                canvas.drawText(icons[i], bar.left + bar.width() * (i + 0.5f) / icons.length,
-                        bar.centerY() + 6 * dp, paint);
-            }
-        }
-    }
-
     /** A see-through layer drawn over the bar. */
     private static GradientDrawable overlay(Activity activity, int look, float radius) {
         if (look == 0) return null;
@@ -1124,7 +1034,7 @@ public final class FirefoxMods {
             } else if (option.equals("weather_city")) {
                 if (state == null) Weather.choose(this);
                 else finish();
-            } else if (option.equals(SHAPE) || option.equals("sidebar")) {
+            } else if (option.equals(SHAPE) || option.equals("sidebar") || option.equals("shortcuts")) {
                 Pages.show(this, option);
             } else {
                 edit(option);
@@ -1337,11 +1247,11 @@ public final class FirefoxMods {
             layout.setOrientation(LinearLayout.VERTICAL);
             int pad = (int) (20 * dp);
             layout.setPadding(pad, pad / 2, pad, 0);
-            final Preview preview = new Preview(context, prefs);
+            final View preview = new Mock(context, Mock.PORTRAIT);
             // The browser drawing says nothing about spacing.
             if (!key.equals(SPACING)) {
                 layout.addView(preview, new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, (int) (180 * dp)));
+                        LinearLayout.LayoutParams.MATCH_PARENT, (int) (320 * dp)));
             }
 
             if (names != null) {

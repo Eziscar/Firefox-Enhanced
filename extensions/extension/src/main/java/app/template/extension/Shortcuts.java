@@ -45,6 +45,26 @@ public final class Shortcuts {
         return "";
     }
 
+    private static boolean wants(String key) {
+        try {
+            Application app = (Application) Class.forName("android.app.ActivityThread")
+                    .getMethod("currentApplication").invoke(null);
+            return app.getSharedPreferences("firefox_mods", 0).getBoolean(key, true);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /** The name under a shortcut; empty when labels are off. */
+    public static String label(String title) {
+        return wants("shortcut_labels") ? title : "";
+    }
+
+    /** The circle's color as Compose packs it; zero is fully clear. */
+    public static long card(long color) {
+        return wants("shortcut_back") ? color : 0L;
+    }
+
     /** Takes the place of Firefox's own icon drawing. */
     public static void icon(String url, float size, Object composer) {
         Slot slot = slot(composer);

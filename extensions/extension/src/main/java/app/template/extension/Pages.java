@@ -4,17 +4,15 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
-import android.graphics.drawable.GradientDrawable;
 import android.view.*;
 import android.widget.*;
 
-/** Full settings pages: navigation bar shape, and the sidebar. */
+/** Full settings pages, laid out like Firefox's own: navigation shape and shortcuts. */
 final class Pages {
     private final Activity a;
     private final float dp;
     private final boolean night;
-    private final int text, soft, card, accent;
-    private final float corner;
+    private final int text, soft, accent;
     private final LinearLayout list;
 
     private Pages(Activity a) {
@@ -23,12 +21,10 @@ final class Pages {
         night = Reflect.night(a);
         text = night ? 0xFFE6E1E5 : 0xFF1D1B20;
         soft = night ? 0xFFCAC4D0 : 0xFF49454F;
-        card = Cards.color(a);
         accent = Reflect.system(a, night ? "system_accent1_200" : "system_accent1_600", 0xFF7B61FF);
-        corner = a.getSharedPreferences("firefox_mods", 0).getInt("corners", 24) * dp;
         list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding((int) (16 * dp), (int) (16 * dp), (int) (16 * dp), (int) (32 * dp));
+        list.setPadding(0, (int) (8 * dp), 0, (int) (32 * dp));
     }
 
     static void show(Activity a, String option) {
@@ -37,7 +33,7 @@ final class Pages {
             return;
         }
         Pages p = new Pages(a);
-        p.shape();
+        if (option.equals("shortcuts")) p.shortcuts(); else p.shape();
         Dialog d = new Dialog(a, p.night ? android.R.style.Theme_DeviceDefault_NoActionBar
                 : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
         ScrollView scroll = new ScrollView(a);
@@ -55,26 +51,25 @@ final class Pages {
         v.setText(name);
         v.setTextSize(size);
         v.setTextColor(color);
-        v.setPadding((int) (8 * dp), (int) (16 * dp), 0, (int) (8 * dp));
+        v.setPadding((int) (16 * dp), (int) (16 * dp), 0, (int) (8 * dp));
         list.addView(v);
+    }
+
+    private void preview(int kind, int height) {
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, (int) (height * dp));
+        at.setMargins((int) (16 * dp), (int) (8 * dp), (int) (16 * dp), (int) (8 * dp));
+        list.addView(new Mock(a, kind), at);
     }
 
     private <T extends CompoundButton> T row(T button, String name, String detail) {
         android.text.SpannableString words = new android.text.SpannableString(name + "\n" + detail);
-        words.setSpan(new android.text.style.RelativeSizeSpan(0.8f), name.length(), words.length(), 0);
+        words.setSpan(new android.text.style.AbsoluteSizeSpan(14, true), name.length(), words.length(), 0);
         words.setSpan(new android.text.style.ForegroundColorSpan(soft), name.length(), words.length(), 0);
         button.setText(words);
         button.setTextSize(16);
         button.setTextColor(text);
-        button.setButtonTintList(ColorStateList.valueOf(accent));
         button.setPadding((int) (16 * dp), (int) (12 * dp), (int) (16 * dp), (int) (12 * dp));
-        GradientDrawable back = new GradientDrawable();
-        back.setColor(card);
-        back.setCornerRadius(corner);
-        button.setBackground(back);
-        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, -2);
-        at.bottomMargin = (int) (4 * dp);
-        list.addView(button, at);
+        list.addView(button, new LinearLayout.LayoutParams(-1, -2));
         return button;
     }
 
@@ -84,6 +79,7 @@ final class Pages {
         for (int i = 0; i < values.length; i++) {
             final int value = values[i];
             all[i] = row(new RadioButton(a), names[i], details[i]);
+            all[i].setButtonTintList(ColorStateList.valueOf(accent));
             all[i].setChecked(prefs.getInt(key, usual) == value);
             all[i].setOnClickListener(v -> {
                 prefs.edit().putInt(key, value).apply();
@@ -93,15 +89,37 @@ final class Pages {
     }
 
     private void shape() {
-        title("Navigation shape", 28, text);
+        title("Navigation shape", 24, text);
         title("Portrait", 14, accent);
+        preview(Mock.PORTRAIT, 340);
         choices("shape", 0, new int[] {0, 2, 3}, new String[] {"Pill", "Soft square", "Default"},
                 new String[] {"Fully rounded floating bar", "Gently rounded floating bar",
                         "Firefox's normal bar, in both orientations"});
-        title("Landscape (with Pill or Soft square)", 14, accent);
+        title("Landscape", 14, accent);
+        preview(Mock.LANDSCAPE, 180);
         choices("landscape", 2, new int[] {0, 1, 2},
-                new String[] {"Corner floating pill", "Dual corner pills", "Boxy bottom bar"},
-                new String[] {"One pill at the bottom right", "Three buttons left, two right",
-                        "Docked full width, with an address pill"});
+                new String[] {"Corner floating pill", "Dual corner pills", "Docked bar"},
+                new String[] {"One pill at the bottom right", "One pill in each bottom corner",
+                        "Full width at the bottom"});
+    }
+
+    private void toggle(SharedPreferences prefs, String key, String name, String detail) {
+        Switch s = row(new Switch(a), name, detail);
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        s.setShowText(false);
+        s.setThumbTintList(new ColorStateList(states, new int[] {accent, soft}));
+        s.setTrackTintList(new ColorStateList(states, new int[] {accent & 0x66FFFFFF, soft & 0x44FFFFFF}));
+        s.setChecked(prefs.getBoolean(key, true));
+        s.setOnCheckedChangeListener((v, on) -> prefs.edit().putBoolean(key, on).apply());
+    }
+
+    private void shortcuts() {
+        SharedPreferences mods = a.getSharedPreferences("firefox_mods", 0);
+        title("Shortcuts", 24, text);
+        preview(Mock.PORTRAIT, 380);
+        toggle(a.getSharedPreferences("fenix_preferences", 0),
+                "pref_key_show_top_sites", "Shortcuts", "Show site shortcuts on the home page");
+        toggle(mods, "shortcut_labels", "Labels", "Show each site's name under its icon");
+        toggle(mods, "shortcut_back", "Icon background", "A circle behind each icon");
     }
 }

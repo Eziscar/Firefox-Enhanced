@@ -15,6 +15,9 @@ public final class Immersive {
     private static final Map<View, int[]> HIDDEN = new WeakHashMap<>();
     private static Object back;
     private static int orientation, toolbars;
+    /** The site that turned full screen on by itself; leaving it or turning upright ends it. */
+    private static String auto;
+    private static long looked;
     private static final Map<View, String> SIZED = new WeakHashMap<>();
 
     private static View engine(View view) {
@@ -61,6 +64,15 @@ public final class Immersive {
         if (on == full) return;
         on = full;
         bars(a, full);
+        // Use the whole screen, camera cutout included, and stay awake while playing.
+        android.view.WindowManager.LayoutParams window = a.getWindow().getAttributes();
+        if (Build.VERSION.SDK_INT >= 28) window.layoutInDisplayCutoutMode = full
+                ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+        a.getWindow().setAttributes(window);
+        a.getWindow().getDecorView().setKeepScreenOn(full);
+        // Firefox may set its own sizes again while the bars are leaving.
+        if (full) a.getWindow().getDecorView().postDelayed(SIZED::clear, 500);
         if (Build.VERSION.SDK_INT >= 33) {
             if (full) {
                 OnBackInvokedCallback callback = () -> set(a, false, true);
@@ -101,10 +113,20 @@ public final class Immersive {
     static boolean apply(Activity a, View root) {
         // A remembered site goes full screen again each time the phone is turned sideways.
         int now = a.getResources().getConfiguration().orientation;
-        if (now != orientation) {
+        long time = android.os.SystemClock.uptimeMillis();
+        if (now != orientation || time - looked > 700) {
+            boolean turned = now != orientation;
             orientation = now;
+            looked = time;
             String host = host();
-            if (Landscape.sideways(a) && host != null && sites(a).contains(host)) set(a, true, false);
+            boolean wanted = Landscape.sideways(a) && host != null && sites(a).contains(host);
+            if (wanted && !on && (turned || auto == null || !auto.equals(host))) {
+                auto = host;
+                set(a, true, false);
+            } else if (auto != null && !wanted) {
+                auto = null;
+                if (on) set(a, false, false);
+            }
         }
         if (on) {
             int bars = 0;
