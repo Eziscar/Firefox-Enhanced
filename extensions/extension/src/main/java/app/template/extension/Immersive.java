@@ -119,6 +119,10 @@ public final class Immersive {
             orientation = now;
             looked = time;
             String host = host();
+            if (turned && on && !Landscape.sideways(a)) {
+                auto = null;
+                set(a, false, false);
+            }
             boolean wanted = Landscape.sideways(a) && host != null && sites(a).contains(host);
             if (wanted && !on && (turned || auto == null || !auto.equals(host))) {
                 auto = host;

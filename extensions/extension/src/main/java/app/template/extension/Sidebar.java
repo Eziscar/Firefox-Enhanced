@@ -484,23 +484,9 @@ public final class Sidebar {
         s.list = new LinearLayout(a);
         s.list.setOrientation(LinearLayout.VERTICAL);
         s.list.setPadding(s.px(16), 0, s.px(16), s.px(24));
-        TextView heading = s.label("Sidebar", 28, s.text);
-        heading.setPadding(s.px(24), s.px(24), s.px(24), 0);
-        LinearLayout all = new LinearLayout(a);
-        all.setOrientation(LinearLayout.VERTICAL);
-        all.addView(heading);
-        all.addView(s.list);
-        ScrollView scroll = new ScrollView(a);
-        scroll.setFitsSystemWindows(true);
-        scroll.setBackgroundColor(s.surface);
-        scroll.addView(all);
-        android.app.Dialog d = new android.app.Dialog(a, Reflect.night(a)
-                ? android.R.style.Theme_DeviceDefault_NoActionBar
-                : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
-        d.setContentView(scroll);
-        d.setOnDismissListener(x -> a.finish());
-        d.show();
-        d.getWindow().setLayout(-1, -1);
+        s.rowColor = Cards.color(a);
+        s.list.setPadding(s.px(12), 0, s.px(12), s.px(32));
+        Pages.open(a, "Sidebar", s.list);
         s.page = "settings";
         s.render();
         s.load();
@@ -953,7 +939,9 @@ public final class Sidebar {
 
     /** Rounds the rows since the last heading into one Material group. */
     private void seal() {
-        float outer = corner * dp, inner = Math.min(5, corner) * dp;
+        // The settings screen groups its cards as Firefox's settings do.
+        float outer = (standalone ? 16 : corner) * dp;
+        float inner = (standalone ? 2 : Math.min(5, corner)) * dp;
         for (int n = 0; n < group.size(); n++) {
             float t = n == 0 ? outer : inner, b = n == group.size() - 1 ? outer : inner;
             GradientDrawable shape = round(Boolean.TRUE.equals(group.get(n).getTag())
@@ -994,7 +982,8 @@ public final class Sidebar {
     private View addRow(View lead, String name, String detail, View end, Runnable action) {
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(px(14), px(6), px(14), px(6));
+        row.setPadding(px(standalone ? 22 : 14), px(standalone ? 12 : 6),
+                px(standalone ? 20 : 14), px(standalone ? 12 : 6));
         row.setMinimumHeight(px(detail != null ? 68 : flag("small", true) ? 50 : 58));
         if (lead != null) row.addView(lead);
         LinearLayout words = new LinearLayout(activity);
@@ -1158,7 +1147,8 @@ public final class Sidebar {
     }
 
     private void settings() {
-        list.addView(new Mock(activity, Mock.SIDEBAR), new LinearLayout.LayoutParams(-1, px(300)));
+        // Inside the sidebar the real thing is already showing.
+        if (standalone) list.addView(new Mock(activity, Mock.SIDEBAR), new LinearLayout.LayoutParams(-1, px(420)));
         section("General");
         toggle("Sidebar", "Swipe in from the screen edge", "enabled", true);
         section("Appearance");

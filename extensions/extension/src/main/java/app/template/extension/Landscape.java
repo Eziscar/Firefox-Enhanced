@@ -88,16 +88,25 @@ public final class Landscape extends View {
         return true;
     }
 
-    /** Back in portrait: the usual styling takes over, and the bar grows into place. */
-    static void portrait(Activity a, View bar) {
+    /** Back in portrait: undoes every landscape change. Returns true if it just did so. */
+    static boolean portrait(Activity a, View bar) {
         hide(a);
-        if (!TURNED.remove(bar)) return;
+        if (!TURNED.remove(bar)) return false;
+        // A left-over side margin would squeeze the bar to nothing on the narrow screen.
+        ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) bar.getLayoutParams();
+        m.width = -1;
+        m.height = -2;
+        m.leftMargin = m.rightMargin = m.bottomMargin = 0;
+        bar.setLayoutParams(m);
         bar.setTranslationX(0);
-        ViewGroup.LayoutParams p = bar.getLayoutParams();
-        p.height = -2;
-        bar.setLayoutParams(p);
+        bar.setAlpha(1);
+        bar.setBackground(null);
+        bar.setClipToOutline(false);
+        bar.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+        bar.setElevation(0);
         bar.setScaleX(1.2f);
         bar.animate().scaleX(1).setDuration(380).setInterpolator(Motion.EASE);
+        return true;
     }
 
     static void hide(Activity a) {

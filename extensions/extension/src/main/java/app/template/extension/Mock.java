@@ -8,12 +8,21 @@ import android.view.View;
 
 /** A live, scaled drawing of the browser's home page with the current settings applied. */
 final class Mock extends View implements SharedPreferences.OnSharedPreferenceChangeListener {
-    static final int PORTRAIT = 0, LANDSCAPE = 1, SIDEBAR = 2;
+    static final int PORTRAIT = 0, LANDSCAPE = 1, SIDEBAR = 2, PAGE = 3;
+    private Bitmap wallpaper;
+    private boolean looked;
     private final int kind;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final SharedPreferences mods, side, firefox;
     private float u;
     private Canvas c;
+
+    /** Set while the "When scrolling" setting is open. */
+    boolean scrolling;
+
+    private boolean previewScrolled() {
+        return scrolling;
+    }
 
     Mock(Context context, int kind) {
         super(context);
@@ -100,7 +109,11 @@ final class Mock extends View implements SharedPreferences.OnSharedPreferenceCha
     protected void onDraw(Canvas canvas) {
         c = canvas;
         boolean wide = kind == LANDSCAPE;
-        float w = wide ? 720 : 360, h = wide ? 340 : 640;
+        // The phone's own shape, in dp, so everything keeps its real proportions.
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        float shortSide = Math.min(metrics.widthPixels, metrics.heightPixels) / metrics.density;
+        float longSide = Math.max(metrics.widthPixels, metrics.heightPixels) / metrics.density;
+        float w = wide ? longSide : shortSide, h = wide ? shortSide : longSide;
         u = Math.min(getWidth() / w, getHeight() / h);
         if (u <= 0) return;
         c.save();
@@ -111,58 +124,17 @@ final class Mock extends View implements SharedPreferences.OnSharedPreferenceCha
         Context x = getContext();
         boolean night = Reflect.night(x);
         int text = night ? 0xFFE6E1E5 : 0xFF1D1B20;
-        int page = Reflect.system(x, night ? "system_accent2_900" : "system_accent2_50",
-                night ? 0xFF1C1B22 : 0xFFF9F9FB);
         int surface = FirefoxMods.surfaceOf(x);
-        int field = Reflect.system(x, night ? "system_accent2_800" : "system_accent2_100",
-                night ? 0xFF2B2A33 : 0xFFF0F0F4);
-        int accent = Reflect.system(x, night ? "system_accent1_200" : "system_accent1_600",
-                0xFF7B61FF);
-        box(0, 0, w, h, 0, page);
+        int field = Cards.color(x);
+        int page = surface;
+        int accent = Pages.accent(x);
+        box(0, 0, w, h, 0, surface);
 
-        // Address bar, its corners and the loading bar.
-        float top = 56;
-        float corner = mods.getInt("corners", 24);
-        int design = mods.getInt("corner_style", 1);
-        box(0, 0, w, top, 0, surface);
-        box(16, 8, w - (wide && mods.getInt("shape", 0) == 3 ? 150 : 16), 48, corner, field);
-        word("Search or enter address", 48, 33, 14, text, Paint.Align.LEFT);
-        if (design == 1) {
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(surface);
-            FirefoxMods.Wedges.draw(c, paint, 0, top * u, w * u, corner * u, true);
-        }
-        int progress = mods.getInt("progress", 0);
-        float thick = mods.getInt("progress_width", progress == 0 ? 30 : 20) / 10f;
-        float edge = design == 1 ? corner * u : 0;
-        if (progress == 0) LoadingBar.line(c, edge, top * u, w * u - 2 * edge, 0, false, accent, -thick, thick, 60);
-        if (progress == 1) LoadingBar.line(c, 0, top * u, w * u, edge, true, accent, 0, thick, 60);
-        RectF box = new RectF(16 * u, 8 * u, (w - 16) * u, 48 * u);
-        if (progress == 2) LoadingBar.around(c, box, accent, thick, 60);
-        if (progress == 3) LoadingBar.inside(c, box, accent, thick, 60);
-
-        // Home page: logo, name and shortcuts.
-        Drawable logo = x.getApplicationInfo().loadIcon(x.getPackageManager());
-        float middle = w / 2, y = wide ? 80 : 110;
-        logo.setBounds((int) ((middle - 80) * u), (int) (y * u), (int) ((middle - 36) * u),
-                (int) ((y + 44) * u));
-        logo.draw(c);
-        word("Firefox", middle - 26, y + 33, 30, text, Paint.Align.LEFT);
-        if (firefox.getBoolean("pref_key_show_top_sites", true)) {
-            String[] names = {"Wikipedia", "YouTube", "GitHub", "Reddit", "Mozilla", "News", "Maps", "Mail"};
-            int columns = wide ? 8 : 4;
-            float cell = (wide ? 560 : 328) / (float) columns;
-            float start = middle - cell * columns / 2;
-            for (int i = 0; i < 8; i++) {
-                float cx = start + cell * (i % columns + 0.5f);
-                float cy = y + (wide ? 100 : 130) + i / columns * 92;
-                if (mods.getBoolean("shortcut_back", true)) box(cx - 28, cy - 28, cx + 28, cy + 28, 28, field);
-                box(cx - 16, cy - 16, cx + 16, cy + 16, 8, accent);
-                word(names[i].substring(0, 1), cx, cy + 6, 16, page, Paint.Align.CENTER);
-                if (mods.getBoolean("shortcut_labels", true)) {
-                    word(names[i], cx, cy + 46, 12, text, Paint.Align.CENTER);
-                }
-            }
+        if (kind == PAGE) {
+            webPage(w, h, surface, field, text, accent);
+        } else {
+            picture(w, h);
+            home(w, wide, text, field, accent, page);
         }
 
         // Navigation.
@@ -204,8 +176,125 @@ final class Mock extends View implements SharedPreferences.OnSharedPreferenceCha
             for (int i = 0; i < 5; i++) button(i, from + i * step, bottom - tall / 2, text);
         }
 
-        if (kind == SIDEBAR && side.getBoolean("enabled", true)) sidebar(w, h, corner, surface, field, text, accent);
+        if (kind == SIDEBAR && side.getBoolean("enabled", true)) {
+            sidebar(w, h, mods.getInt("corners", 24), surface, field, text, accent);
+        }
         c.restore();
+        // A frame, so the phone stands out from a page of the same color.
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2 * metrics.density);
+        paint.setColor(Reflect.night(x) ? 0xFF77767F : 0xFF9A99A3);
+        float ox = (getWidth() - w * u) / 2, oy = (getHeight() - h * u) / 2, edge = metrics.density;
+        canvas.drawRoundRect(ox + edge, oy + edge, ox + w * u - edge, oy + h * u - edge,
+                24 * u, 24 * u, paint);
+    }
+
+    /** The wallpaper chosen in Firefox, if it has a picture. */
+    private void picture(float w, float h) {
+        if (!looked) {
+            looked = true;
+            String name = firefox.getString("pref_key_current_wallpaper", "");
+            java.io.File[] files = name.isEmpty() ? null : new java.io.File(
+                    new java.io.File(getContext().getFilesDir(), "wallpapers"), name).listFiles();
+            if (files != null) {
+                BitmapFactory.Options small = new BitmapFactory.Options();
+                small.inSampleSize = 4;
+                for (java.io.File file : files) {
+                    if (wallpaper != null && !file.getName().startsWith("portrait")) continue;
+                    Bitmap next = BitmapFactory.decodeFile(file.getPath(), small);
+                    if (next != null) wallpaper = next;
+                }
+            }
+        }
+        if (wallpaper == null) return;
+        float scale = Math.max(w * u / wallpaper.getWidth(), h * u / wallpaper.getHeight());
+        float left = (w * u - wallpaper.getWidth() * scale) / 2;
+        float top = (h * u - wallpaper.getHeight() * scale) / 2;
+        c.drawBitmap(wallpaper, null, new RectF(left, top, left + wallpaper.getWidth() * scale,
+                top + wallpaper.getHeight() * scale), paint);
+    }
+
+    /** Firefox's home page: mask, logo, search box, shortcuts and the trackers pill. */
+    private void home(float w, boolean wide, int text, int field, int accent, int page) {
+        Context x = getContext();
+        float middle = w / 2;
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2 * u);
+        paint.setColor(text);
+        c.drawOval((w - 34) * u, 66 * u, (w - 14) * u, 78 * u, paint);
+        Drawable logo = x.getApplicationInfo().loadIcon(x.getPackageManager());
+        logo.setBounds((int) ((middle - 86) * u), (int) (113 * u), (int) ((middle - 46) * u),
+                (int) (153 * u));
+        logo.draw(c);
+        paint.setFakeBoldText(true);
+        word("Firefox", middle - 40, 147, 40, text, Paint.Align.LEFT);
+        paint.setFakeBoldText(false);
+        float half = Math.min(w - 32, 600) / 2;
+        box(middle - half, 192, middle + half, 248, 28, field);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setColor(text);
+        paint.setStrokeWidth(2 * u);
+        c.drawCircle((middle - half + 26) * u, 219 * u, 7 * u, paint);
+        c.drawLine((middle - half + 31) * u, 224 * u, (middle - half + 36) * u, 229 * u, paint);
+        word("Search or enter address", middle - half + 56, 225, 16, 0xFF9A99A3, Paint.Align.LEFT);
+        if (wide || !Pages.firefox(x, "pref_key_show_top_sites", true)) return;
+        String[] names = {"Wikipedia", "YouTube", "GitHub", "Reddit", "Mozilla", "News", "Maps"};
+        int[] colors = {0xFFECECEC, 0xFFFF0033, 0xFF24292F, 0xFFFF4500, accent, 0xFF1E8E3E, 0xFF1A73E8};
+        float cell = (w - 24) / 4;
+        for (int i = 0; i < names.length; i++) {
+            float cx = 12 + cell * (i % 4 + 0.5f), cy = 322 + i / 4 * 114;
+            if (mods.getBoolean("shortcut_back", true)) box(cx - 30, cy - 30, cx + 30, cy + 30, 30, field);
+            float side = mods.getInt("shortcut_size", 36);
+            box(cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2,
+                    side * mods.getInt("shortcut_round", 24) / 100f, colors[i]);
+            word(names[i].substring(0, 1), cx, cy + 6, 18, i == 0 ? 0xFF222222 : 0xFFFFFFFF,
+                    Paint.Align.CENTER);
+            if (mods.getBoolean("shortcut_labels", true)) {
+                word(names[i], cx, cy + 48, 13, text, Paint.Align.CENTER);
+            }
+        }
+        box(middle - 90, 520, middle + 90, 556, 18, field);
+        word("15 trackers blocked", middle, 543, 14, text, Paint.Align.CENTER);
+    }
+
+    /** A website with the address bar over it, for the address bar's own settings. */
+    private void webPage(float w, float h, int surface, int field, int text, int accent) {
+        float corner = mods.getInt("corners", 24);
+        int design = mods.getInt("corner_style", 1);
+        int scroll = mods.getInt("scroll", 2);
+        float top = 112;
+        // "When scrolling" previews the scrolled page.
+        boolean scrolled = previewScrolled();
+        if (scrolled && scroll != 0) top = scroll == 2 ? 40 : 0;
+        box(0, top, w, h, 0, 0xFFF9F9FB);
+        box(20, top + 24, w * 0.6f, top + 44, 6, 0xFF33323A);
+        box(20, top + 64, w - 20, top + 224, 14, 0xFFD9D8E0);
+        for (int i = 0; i < 9; i++) {
+            box(20, top + 248 + i * 30, w - 20 - i % 3 * 40, top + 260 + i * 30, 6, 0xFFC4C3CC);
+        }
+        if (top > 0) box(0, 0, w, top, 0, surface);
+        if (top == 112) {
+            box(16, 52, w - 16, 104, corner, field);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setColor(text);
+            paint.setStrokeWidth(2 * u);
+            c.drawCircle(40 * u, 78 * u, 8 * u, paint);
+            word("mozilla.org", 62, 84, 16, text, Paint.Align.LEFT);
+        }
+        if (design == 1 && top > 0) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(surface);
+            FirefoxMods.Wedges.draw(c, paint, 0, top * u, w * u, corner * u, true);
+        }
+        if (top != 112) return;
+        int progress = mods.getInt("progress", 0);
+        float thick = mods.getInt("progress_width", progress == 0 ? 30 : 20) / 10f;
+        float edge = design == 1 ? corner * u : 0;
+        if (progress == 0) LoadingBar.line(c, edge, top * u, w * u - 2 * edge, 0, false, accent, -thick, thick, 60);
+        if (progress == 1) LoadingBar.line(c, 0, top * u, w * u, edge, true, accent, 0, thick, 60);
+        RectF box = new RectF(16 * u, 52 * u, (w - 16) * u, 104 * u);
+        if (progress == 2) LoadingBar.around(c, box, accent, thick, 60);
+        if (progress == 3) LoadingBar.inside(c, box, accent, thick, 60);
     }
 
     private void sidebar(float w, float h, float corner, int surface, int field, int text, int accent) {

@@ -699,7 +699,7 @@ public final class FirefoxMods {
             under(activity, root, Landscape.apply(activity, root, bar, prefs, custom), 0);
             return;
         }
-        Landscape.portrait(activity, bar);
+        if (Landscape.portrait(activity, bar)) return;
         if (bar.getWidth() == 0 || bar.getHeight() == 0) return;
         if (!HEIGHTS.containsKey(bar)) HEIGHTS.put(bar, bar.getHeight());
 
@@ -1240,100 +1240,14 @@ public final class FirefoxMods {
                 return;
             }
 
-            AlertDialog.Builder builder = dialog(title);
-            Context context = builder.getContext();
-            float dp = getResources().getDisplayMetrics().density;
-            LinearLayout layout = new LinearLayout(context);
-            layout.setOrientation(LinearLayout.VERTICAL);
-            int pad = (int) (20 * dp);
-            layout.setPadding(pad, pad / 2, pad, 0);
-            final View preview = new Mock(context, Mock.PORTRAIT);
-            // The browser drawing says nothing about spacing.
-            if (!key.equals(SPACING)) {
-                layout.addView(preview, new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, (int) (320 * dp)));
-            }
-
-            if (names != null) {
-                RadioGroup group = new RadioGroup(context);
-                for (int i = 0; i < names.length; i++) {
-                    RadioButton button = new RadioButton(context);
-                    button.setText(names[i]);
-                    button.setId(values == null ? i + 1 : values[i] + 1);
-                    group.addView(button);
-                }
-                group.check(prefs.getInt(key, fallback) + 1);
-                LinearLayout thick = key.equals(PROGRESS) ? thickness(context, prefs, preview) : null;
-                if (thick != null) {
-                    thick.setVisibility(prefs.getInt(key, fallback) >= 0 ? View.VISIBLE : View.GONE);
-                }
-                group.setOnCheckedChangeListener((g, id) -> {
-                    prefs.edit().putInt(key, id - 1).apply();
-                    if (thick != null) thick.setVisibility(id > 0 ? View.VISIBLE : View.GONE);
-                    preview.invalidate();
-                });
-                layout.addView(group);
-                if (thick != null) layout.addView(thick);
-            } else {
-                final int low = min;
-                TextView label = new TextView(context);
-                label.setText(String.valueOf(prefs.getInt(key, fallback)));
-                SeekBar seek = new SeekBar(context);
-                seek.setMax(max - low);
-                seek.setProgress(prefs.getInt(key, fallback) - low);
-                seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                    @Override
-                    public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
-                        label.setText(String.valueOf(value + low));
-                        prefs.edit().putInt(key, value + low).apply();
-                        preview.invalidate();
-                    }
-
-                    @Override
-                    public void onStartTrackingTouch(SeekBar bar) {}
-
-                    @Override
-                    public void onStopTrackingTouch(SeekBar bar) {}
-                });
-                layout.addView(label);
-                layout.addView(seek);
-            }
-            ScrollView scroll = new ScrollView(context);
-            scroll.addView(layout);
-            builder.setView(scroll).setPositiveButton("Done", null).show();
+            boolean address = key.equals(CORNERS) || key.equals(CORNER_STYLE)
+                    || key.equals(PROGRESS) || key.equals(SCROLL);
+            Pages.option(this, key, title, names, values, min, max, fallback,
+                    key.equals(SPACING) ? -1 : address ? Mock.PAGE : Mock.PORTRAIT,
+                    key.equals(PROGRESS) ? PROGRESS_WIDTH : null, key.equals(SCROLL));
         }
 
         /** A slider from 1 to 4 dp in half steps; the preview above follows it. */
-        private LinearLayout thickness(Context context, SharedPreferences prefs, View preview) {
-            float dp = getResources().getDisplayMetrics().density;
-            LinearLayout box = new LinearLayout(context);
-            box.setOrientation(LinearLayout.VERTICAL);
-            box.setPadding(0, (int) (12 * dp), 0, 0);
-            TextView label = new TextView(context);
-            int now = prefs.getInt(PROGRESS_WIDTH, 20);
-            label.setText("Thickness: " + now / 10f + " dp");
-            SeekBar seek = new SeekBar(context);
-            seek.setMax(6);
-            seek.setProgress((now - 10) / 5);
-            seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                @Override
-                public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
-                    int width = 10 + value * 5;
-                    label.setText("Thickness: " + width / 10f + " dp");
-                    prefs.edit().putInt(PROGRESS_WIDTH, width).apply();
-                    preview.invalidate();
-                }
-
-                @Override
-                public void onStartTrackingTouch(SeekBar bar) {}
-
-                @Override
-                public void onStopTrackingTouch(SeekBar bar) {}
-            });
-            box.addView(label);
-            box.addView(seek);
-            return box;
-        }
 
         @Override
         protected void onActivityResult(int request, int result, Intent data) {
