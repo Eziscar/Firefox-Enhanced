@@ -125,6 +125,20 @@ val shortcutsPagePatch = patch(
             """,
         )
 
+        // The 8dp above the header moves it, along with everything under it.
+        val above = homepage.implementation!!.instructions.indexOfFirst {
+            (it as? NarrowLiteralInstruction)?.narrowLiteral == 8.0f.toRawBits()
+        }
+        if (above < 0) throw PatchException("Header top spacing not found.")
+        val start = homepage.getInstruction<OneRegisterInstruction>(above).registerA
+        homepage.addInstructions(
+            above + 1,
+            """
+                invoke-static { }, Lapp/template/extension/Header;->top()F
+                move-result v$start
+            """,
+        )
+
         val methods = mutableClassDefBy("Lorg/mozilla/fenix/home/topsites/TopSitesKt;").methods
         fun method(name: String) = methods.firstOrNull { it.name.startsWith(name) }
             ?: throw PatchException("$name not found.")
