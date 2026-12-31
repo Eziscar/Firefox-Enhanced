@@ -61,7 +61,9 @@ public final class Shortcuts {
 
     /** The name under a shortcut; empty when labels are off. */
     public static String label(String title) {
-        return wants("shortcut_labels") ? title : "";
+        if (!wants("shortcut_labels")) return "";
+        // "Add shortcut" doesn't fit under its button.
+        return title.startsWith("Add short") ? "Add" : title;
     }
 
     /** The circle's color as Compose packs it; zero is fully clear. */

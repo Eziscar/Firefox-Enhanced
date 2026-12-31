@@ -43,22 +43,12 @@ final class Weather {
         return a.getSharedPreferences("firefox_mods_weather", Activity.MODE_PRIVATE);
     }
 
-    private static final java.util.WeakHashMap<View, Boolean> FADED = new java.util.WeakHashMap<>();
-
     static void update(Activity activity, View root) {
         ViewGroup content = root.findViewById(android.R.id.content);
         if (content == null) return;
         View home = FirefoxMods.find(activity, root, "homepageView");
         TextView pill = content.findViewWithTag(TAG);
         boolean searching = ShareRow.editing(activity, root);
-        if (home != null) {
-            if (searching) {
-                if (home.getAlpha() != 0) home.setAlpha(0);
-                FADED.put(home, true);
-            } else if (FADED.remove(home) != null) {
-                home.setAlpha(1);
-            }
-        }
         boolean enabled = prefs(activity).getBoolean("on", true);
         if (searching || !enabled || home == null || !home.isShown() || !root.hasWindowFocus() || typing(root)) {
             if (pill != null && pill.getVisibility() != View.GONE) pill.setVisibility(View.GONE);

@@ -269,37 +269,76 @@ final class Pages {
         preview(Mock.PORTRAIT, 420);
         section("Header");
         toggle("firefox_mods", "header_logo", true, "Firefox icon", "Show the logo beside the name");
+        LinearLayout nameRow = row(null, "Name", Header.name(prefs), null);
+        TextView current = (TextView) ((LinearLayout) nameRow.getChildAt(0)).getChildAt(1);
+        nameRow.setOnClickListener(v -> rename(prefs, current));
+        slider("firefox_mods", "header_size", "Icon size", 24, 64, 40);
+        slider("firefox_mods", "header_round", "Icon roundness", 0, 50, 0);
 
-        section("Search bar position");
-        slider("search_offset", -40, 160, 0);
+        section("Position");
+        slider("firefox_mods", "search_offset", "Move up or down", -40, 160, 0);
+    }
 
-        // A Material text field: leaving it empty keeps "Firefox".
-        section("Name");
+    /** A Material dialog with one outlined field; empty goes back to "Firefox". */
+    private void rename(SharedPreferences prefs, TextView current) {
+        Dialog d = new Dialog(a, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(px(24), px(24), px(24), px(16));
+        GradientDrawable back = new GradientDrawable();
+        back.setColor(Cards.color(a));
+        back.setCornerRadius(px(28));
+        box.setBackground(back);
+        TextView title = new TextView(a);
+        title.setText("Header name");
+        title.setTextSize(22);
+        title.setTextColor(text);
+        box.addView(title);
         EditText field = new EditText(a);
         field.setSingleLine(true);
         field.setHint("Firefox");
         field.setText(prefs.getString("header_name", ""));
+        field.setSelection(field.length());
         field.setTextSize(16);
         field.setTextColor(text);
         field.setHintTextColor(soft);
-        field.setBackgroundTintList(ColorStateList.valueOf(accent));
         field.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(24)});
-        field.addTextChangedListener(new android.text.TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-                prefs.edit().putString("header_name", s.toString()).apply();
-            }
-
-            @Override
-            public void afterTextChanged(android.text.Editable s) {}
-        });
-        LinearLayout box = new LinearLayout(a);
-        box.setPadding(px(18), px(10), px(18), px(10));
-        box.addView(field, new LinearLayout.LayoutParams(-1, -2));
-        add(box);
+        field.setPadding(px(16), px(14), px(16), px(14));
+        GradientDrawable outline = new GradientDrawable();
+        outline.setStroke(px(2), accent);
+        outline.setCornerRadius(px(8));
+        field.setBackground(outline);
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-1, -2);
+        at.topMargin = px(20);
+        box.addView(field, at);
+        LinearLayout buttons = new LinearLayout(a);
+        buttons.setGravity(Gravity.END);
+        for (String name : new String[] {"Cancel", "Save"}) {
+            TextView button = new TextView(a);
+            button.setText(name);
+            button.setTextSize(14);
+            button.setTextColor(accent);
+            button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            button.setPadding(px(16), px(14), px(16), px(10));
+            button.setOnClickListener(v -> {
+                if (name.equals("Save")) {
+                    prefs.edit().putString("header_name", field.getText().toString().trim()).apply();
+                    current.setText(Header.name(prefs));
+                }
+                d.dismiss();
+            });
+            buttons.addView(button);
+        }
+        LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(-1, -2);
+        below.topMargin = px(12);
+        box.addView(buttons, below);
+        d.setContentView(box);
+        d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        d.show();
+        d.getWindow().setLayout((int) Math.min(px(340),
+                a.getResources().getDisplayMetrics().widthPixels * 0.9f), -2);
+        field.requestFocus();
     }
 
     private void shortcuts() {

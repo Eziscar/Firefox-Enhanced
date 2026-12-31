@@ -21,29 +21,33 @@ public final class Header {
         return own.isEmpty() ? "Firefox" : own;
     }
 
-    /** The gap under the header; moving it moves the middle search bar and shortcuts. */
-    public static float bottom() {
+    private static int shift() {
         try {
-            int shift = Reflect.app().getSharedPreferences("firefox_mods", 0).getInt("search_offset", 0);
-            return Math.max(0, 40 + shift);
+            return Reflect.app().getSharedPreferences("firefox_mods", 0).getInt("search_offset", 0);
         } catch (Exception e) {
-            return 40;
+            return 0;
         }
     }
 
-    /** Firefox's own lettering, a picture named by the theme. */
-    private static View wordmark(Context context, int color) {
-        int attr = context.getResources()
-                .getIdentifier("fenixWordmarkText", "attr", context.getPackageName());
+    /** The space above the header: it, the search bar and the shortcuts move together. */
+    public static float top() {
+        return Math.max(0, 8 + shift());
+    }
+
+    /** The space under the header, used up only once there is none left above it. */
+    public static float bottom() {
+        return Math.max(0, 40 + Math.min(0, shift() + 8));
+    }
+
+    /** A picture the theme names, such as Firefox's logo or lettering. */
+    static Drawable themed(Context context, String name) {
+        int attr = context.getResources().getIdentifier(name, "attr", context.getPackageName());
         android.util.TypedValue found = new android.util.TypedValue();
         if (attr == 0 || !context.getTheme().resolveAttribute(attr, found, true)
                 || found.resourceId == 0) {
             return null;
         }
-        ImageView picture = new ImageView(context);
-        picture.setImageDrawable(context.getDrawable(found.resourceId));
-        picture.setAdjustViewBounds(true);
-        return picture;
+        return context.getDrawable(found.resourceId);
     }
 
     /** Called where Firefox draws its wordmark. False leaves Firefox's own in place. */
@@ -52,11 +56,26 @@ public final class Header {
             Application app = Reflect.app();
             SharedPreferences prefs = app.getSharedPreferences("firefox_mods", 0);
             if (prefs.getBoolean("header_logo", true)
-                    && prefs.getString("header_name", "").trim().isEmpty()) {
+                    && prefs.getString("header_name", "").trim().isEmpty()
+                    && prefs.getInt("header_size", 40) == 40
+                    && prefs.getInt("header_round", 0) == 0) {
                 return false;
             }
             int text = packed(color, Reflect.night(app) ? 0xFFFBFBFE : 0xFF15141A);
-            Compose.view(composer, context -> view(context, prefs, text));
+            Compose.view(composer, context -> {
+                LinearLayout row = new LinearLayout(context) {
+                    /** Rebuilt on the way back from settings. */
+                    @Override
+                    public void onWindowFocusChanged(boolean focused) {
+                        super.onWindowFocusChanged(focused);
+                        if (!focused) return;
+                        removeAllViews();
+                        fill(this, prefs, text);
+                    }
+                };
+                fill(row, prefs, text);
+                return row;
+            });
             return true;
         } catch (Exception e) {
             android.util.Log.w("FirefoxMods", "Could not draw the header", e);
@@ -77,23 +96,39 @@ public final class Header {
         return usual;
     }
 
-    private static View view(Context context, SharedPreferences prefs, int color) {
+    private static void fill(LinearLayout row, SharedPreferences prefs, int color) {
+        Context context = row.getContext();
         float dp = context.getResources().getDisplayMetrics().density;
-        LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER);
         if (prefs.getBoolean("header_logo", true)) {
-            Drawable logo = context.getApplicationInfo().loadIcon(context.getPackageManager());
+            Drawable logo = themed(context, "fenixWordmarkLogo");
+            if (logo == null) logo = context.getApplicationInfo().loadIcon(context.getPackageManager());
             ImageView icon = new ImageView(context);
             icon.setImageDrawable(logo);
-            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams((int) (40 * dp), (int) (40 * dp));
+            int side = (int) (prefs.getInt("header_size", 40) * dp);
+            float radius = side * prefs.getInt("header_round", 0) / 100f;
+            if (radius > 0) {
+                icon.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View v, android.graphics.Outline outline) {
+                        outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
+                    }
+                });
+                icon.setClipToOutline(true);
+            }
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(side, side);
             at.rightMargin = (int) (8 * dp);
             row.addView(icon, at);
         }
         if (prefs.getString("header_name", "").trim().isEmpty()) {
-            View picture = wordmark(context, color);
-            if (picture != null) {
+            Drawable lettering = themed(context, "fenixWordmarkText");
+            if (lettering != null) {
+                ImageView picture = new ImageView(context);
+                picture.setImageDrawable(lettering);
+                picture.setColorFilter(color);
+                picture.setAdjustViewBounds(true);
                 row.addView(picture, new LinearLayout.LayoutParams(-2, (int) (28 * dp)));
-                return row;
+                return;
             }
         }
         TextView name = new TextView(context);
@@ -105,6 +140,5 @@ public final class Header {
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         name.setMaxWidth((int) (240 * dp));
         row.addView(name);
-        return row;
     }
 }

@@ -206,28 +206,38 @@ final class Mock extends View implements SharedPreferences.OnSharedPreferenceCha
     private void home(float w, boolean wide, int text, int field, int accent, int page) {
         Context x = getContext();
         float middle = w / 2;
+        // The header, search bar and shortcuts move together with the position setting.
+        float moved = wide ? 0 : Math.max(-40, mods.getInt("search_offset", 0));
+        c.save();
+        c.translate(0, moved * u);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(2 * u);
         paint.setColor(text);
         c.drawOval((w - 34) * u, 66 * u, (w - 14) * u, 78 * u, paint);
-        Drawable logo = x.getApplicationInfo().loadIcon(x.getPackageManager());
+        Drawable logo = Header.themed(x, "fenixWordmarkLogo");
+        if (logo == null) logo = x.getApplicationInfo().loadIcon(x.getPackageManager());
         boolean icon = mods.getBoolean("header_logo", true);
         String name = Header.name(mods);
         paint.setTypeface(Font.wordmark(x));
         paint.setTextSize(36 * u);
-        float wide1 = paint.measureText(name) / u + (icon ? 48 : 0);
+        float side1 = mods.getInt("header_size", 40);
+        float wide1 = paint.measureText(name) / u + (icon ? side1 + 8 : 0);
         float from = middle - Math.min(wide1, w - 40) / 2;
         if (icon) {
-            logo.setBounds((int) (from * u), (int) (113 * u), (int) ((from + 40) * u), (int) (153 * u));
+            float top = 133 - side1 / 2, radius = side1 * mods.getInt("header_round", 0) / 100f;
+            c.save();
+            Path clip = new Path();
+            clip.addRoundRect(from * u, top * u, (from + side1) * u, (top + side1) * u,
+                    radius * u, radius * u, Path.Direction.CW);
+            c.clipPath(clip);
+            logo.setBounds((int) (from * u), (int) (top * u), (int) ((from + side1) * u),
+                    (int) ((top + side1) * u));
             logo.draw(c);
-            from += 48;
+            c.restore();
+            from += side1 + 8;
         }
         word(name, from, 146, 36, text, Paint.Align.LEFT);
         paint.setTypeface(Typeface.DEFAULT);
-        // Everything below moves with the search bar position setting.
-        float moved = wide ? 0 : Math.max(-40, mods.getInt("search_offset", 0));
-        c.save();
-        c.translate(0, moved * u);
         float half = Math.min(w - 32, 600) / 2;
         box(middle - half, 192, middle + half, 248, 28, field);
         paint.setStyle(Paint.Style.STROKE);
