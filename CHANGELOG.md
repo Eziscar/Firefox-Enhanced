@@ -1,3 +1,11 @@
+## [1.2.1](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.2.0...v1.2.1) (2026-12-31)
+
+### 🐛 Bug Fixes
+
+* compile error ([c77c742](https://github.com/Eziscar/Firefox-Enhanced/commit/c77c74216a9b40d08440a97c7e348734b631bea9))
+* landscape ([3f76f3c](https://github.com/Eziscar/Firefox-Enhanced/commit/3f76f3cb98e8718432c5d286dde8a05a2e21ed42))
+* shortcut page ([9ddeef6](https://github.com/Eziscar/Firefox-Enhanced/commit/9ddeef683f7db3c7ba3f3be7582e1a3dc75edec6))
+
 ## [1.2.0](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.1.10...v1.2.0) (2026-12-30)
 
 ### ✨ New Features
