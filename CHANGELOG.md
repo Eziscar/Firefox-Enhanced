@@ -1,3 +1,9 @@
+## [1.2.2](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.2.1...v1.2.2) (2026-12-31)
+
+### 🐛 Bug Fixes
+
+* sliders ([d8f1b32](https://github.com/Eziscar/Firefox-Enhanced/commit/d8f1b32f1ac96e73b59d91bca044eea6b8ca4533))
+
 ## [1.2.1](https://github.com/Eziscar/Firefox-Enhanced/compare/v1.2.0...v1.2.1) (2026-12-31)
 
 ### 🐛 Bug Fixes
