@@ -210,23 +210,9 @@ final class Pages {
         label.setTextColor(text);
         label.setPadding(px(14), 0, 0, px(8));
         label.setText(String.valueOf(prefs.getInt(key, usual)));
-        SeekBar seek = new SeekBar(a);
-        seek.setMax(max - min);
-        seek.setProgress(prefs.getInt(key, usual) - min);
-        seek.setProgressTintList(ColorStateList.valueOf(accent));
-        seek.setThumbTintList(ColorStateList.valueOf(accent));
-        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
-                label.setText(String.valueOf(value + min));
-                prefs.edit().putInt(key, value + min).apply();
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar bar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar bar) {}
+        Slider seek = new Slider(a, prefs.getInt(key, usual) - min, max - min, accent, 0, value -> {
+            label.setText(String.valueOf(value + min));
+            prefs.edit().putInt(key, value + min).apply();
         });
         box.addView(label);
         box.addView(seek);
@@ -235,16 +221,17 @@ final class Pages {
 
     private void shape() {
         section("Portrait");
-        preview(Mock.PORTRAIT, 420);
+        preview(Mock.PAGE, 420);
         choices("shape", 0, new int[] {0, 2, 3}, new String[] {"Pill", "Soft square", "Default"},
                 new String[] {"Fully rounded floating bar", "Gently rounded floating bar",
                         "Firefox's normal bar, in both orientations"});
         section("Landscape");
         preview(Mock.LANDSCAPE, 180);
-        choices("landscape", 2, new int[] {0, 1, 2},
-                new String[] {"Corner floating pill", "Dual corner pills", "Docked bar"},
+        choices("landscape", 2, new int[] {0, 1, 2, 3},
+                new String[] {"Corner floating pill", "Dual corner pills", "Docked bar",
+                        "Unified top bar"},
                 new String[] {"One pill at the bottom right", "One pill in each bottom corner",
-                        "Full width at the bottom"});
+                        "Full width at the bottom", "Buttons and address in one slim row"});
     }
 
     /** Firefox keeps a setting in its own file once changed, and the screen's file before. */

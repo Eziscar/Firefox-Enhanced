@@ -307,23 +307,10 @@ final class Weather {
         TextView title = label(themed, sheet, "Widgets", text, 20);
         title.setPadding(pad / 2, pad / 2, 0, 0);
 
-        TextView preview = new TextView(themed);
-        preview.setGravity(Gravity.CENTER);
-        preview.setTextColor(text);
-        FrameLayout stage = new FrameLayout(themed);
-        stage.setMinimumHeight((int) (72 * dp));
-        stage.addView(preview, new FrameLayout.LayoutParams(1, 1, Gravity.CENTER));
-        sheet.addView(stage);
-        Runnable draw = () -> {
-            int wide = (int) (prefs.getInt("wide", 100) * dp);
-            int high = (int) (prefs.getInt("height", 34) * dp);
-            String sample = prefs.getString("text", "⛅  24°C");
-            preview.setLayoutParams(new FrameLayout.LayoutParams(wide, high, Gravity.CENTER));
-            preview.setBackground(round(card, prefs.getInt("round", 28) * dp));
-            preview.setText(sample);
-            fit(preview, sample, wide, high, dp);
-        };
-        draw.run();
+        // The home page as it will look, with the widget where you put it.
+        Mock mock = new Mock(activity, Mock.PORTRAIT);
+        sheet.addView(mock, new LinearLayout.LayoutParams(-1, (int) (360 * dp)));
+        Runnable draw = mock::invalidate;
 
         LinearLayout weather = group(themed, sheet, "Weather", card, accent);
         int off = night ? 0xFF5C5C68 : 0xFFC4C5D0;
@@ -421,65 +408,6 @@ final class Weather {
         }
     }
 
-    /** A slider drawn by us: a thick track, the filled part and a round handle. */
-    private static final class Slider extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final int max, fill, rest;
-        private final IntConsumer changed;
-        private int value;
-        private float downX, downY;
-
-        Slider(Context c, int value, int max, int fill, int rest, IntConsumer changed) {
-            super(c);
-            this.max = Math.max(1, max);
-            this.value = Math.max(0, Math.min(this.max, value));
-            this.fill = fill;
-            this.rest = rest;
-            this.changed = changed;
-        }
-
-        private float edge() {
-            return 26 * getResources().getDisplayMetrics().density;
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float dp = getResources().getDisplayMetrics().density;
-            float left = edge(), right = getWidth() - edge(), mid = getHeight() / 2f;
-            float x = left + (right - left) * value / max;
-            paint.setColor(rest);
-            canvas.drawRoundRect(new RectF(left, mid - 3 * dp, right, mid + 3 * dp), 3 * dp, 3 * dp, paint);
-            paint.setColor(fill);
-            canvas.drawRoundRect(new RectF(left, mid - 3 * dp, x, mid + 3 * dp), 3 * dp, 3 * dp, paint);
-            canvas.drawCircle(x, mid, 10 * dp, paint);
-        }
-
-        @Override
-        public boolean onTouchEvent(MotionEvent e) {
-            int action = e.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                downX = e.getX();
-                downY = e.getY();
-                return true;
-            }
-            if (action == MotionEvent.ACTION_CANCEL) return true;
-            float dx = Math.abs(e.getX() - downX), dy = Math.abs(e.getY() - downY);
-            boolean sideways = dx > ViewConfiguration.get(getContext()).getScaledTouchSlop() && dx > dy;
-            // A sideways drag belongs to the slider; an up or down drag scrolls the sheet.
-            if (sideways) getParent().requestDisallowInterceptTouchEvent(true);
-            if (sideways || action == MotionEvent.ACTION_UP) {
-                float part = (e.getX() - edge()) / Math.max(1f, getWidth() - 2 * edge());
-                int next = Math.round(Math.max(0f, Math.min(1f, part)) * max);
-                if (next != value) {
-                    value = next;
-                    invalidate();
-                    changed.accept(value);
-                }
-            }
-            return true;
-        }
-    }
-
     private static void slider(Activity activity, Context c, LinearLayout body, String title,
             String key, int max, int min, int fallback, int text, int accent, int rest,
             Runnable changed) {
@@ -492,7 +420,7 @@ final class Weather {
                     changed.run();
                 });
         bar.setContentDescription(title);
-        body.addView(bar, new LinearLayout.LayoutParams(-1, (int) (32 * dp)));
+        body.addView(bar, new LinearLayout.LayoutParams(-1, (int) (48 * dp)));
     }
 
     private static TextView row(Activity activity, LinearLayout list, String label, int color, int card) {

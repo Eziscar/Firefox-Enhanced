@@ -13,7 +13,7 @@ final class Mock extends View implements SharedPreferences.OnSharedPreferenceCha
     private boolean looked;
     private final int kind;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final SharedPreferences mods, side, firefox;
+    private final SharedPreferences mods, side, firefox, weather;
     private float u;
     private Canvas c;
 
@@ -30,12 +30,13 @@ final class Mock extends View implements SharedPreferences.OnSharedPreferenceCha
         mods = context.getSharedPreferences("firefox_mods", 0);
         side = context.getSharedPreferences("fxmods_sidebar", 0);
         firefox = context.getSharedPreferences("fenix_preferences", 0);
+        weather = context.getSharedPreferences("firefox_mods_weather", 0);
     }
 
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        for (SharedPreferences p : new SharedPreferences[] {mods, side, firefox}) {
+        for (SharedPreferences p : new SharedPreferences[] {mods, side, firefox, weather}) {
             p.registerOnSharedPreferenceChangeListener(this);
         }
     }
@@ -43,7 +44,7 @@ final class Mock extends View implements SharedPreferences.OnSharedPreferenceCha
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
-        for (SharedPreferences p : new SharedPreferences[] {mods, side, firefox}) {
+        for (SharedPreferences p : new SharedPreferences[] {mods, side, firefox, weather}) {
             p.unregisterOnSharedPreferenceChangeListener(this);
         }
     }
@@ -132,6 +133,8 @@ final class Mock extends View implements SharedPreferences.OnSharedPreferenceCha
 
         if (kind == PAGE) {
             webPage(w, h, surface, field, text, accent);
+        } else if (kind == LANDSCAPE) {
+            site(w, h, 0);
         } else {
             picture(w, h);
             home(w, wide, text, field, accent, page);
@@ -142,23 +145,8 @@ final class Mock extends View implements SharedPreferences.OnSharedPreferenceCha
         int type = mods.getInt("landscape", 2);
         float gap = mods.getInt("bottom_gap", 8);
         float round = shape == 2 ? 14 : 26;
-        if (wide && shape == 3) {
-            int[] icons = {0, 1, 3, 4};
-            for (int i = 0; i < 4; i++) button(icons[i], w - 120 + i * 32, 28, text);
-        } else if (wide && type == 2) {
-            box(0, h - 56, w, h, 0, surface);
-            for (int i = 0; i < 5; i++) button(i, 36 + i * (w - 72) / 4, h - 28, text);
-        } else if (wide) {
-            float t = h - gap - 52;
-            if (type == 0) {
-                box(w - 280, t, w - 12, h - gap, round, field);
-                for (int i = 0; i < 5; i++) button(i, w - 244 + i * 49, t + 26, text);
-            } else {
-                box(12, t, 166, h - gap, round, field);
-                box(w - 126, t, w - 12, h - gap, round, field);
-                for (int i = 0; i < 3; i++) button(i, 40 + i * 49, t + 26, text);
-                for (int i = 3; i < 5; i++) button(i, w - 98 + (i - 3) * 56, t + 26, text);
-            }
+        if (wide) {
+            landscape(w, h, shape, type, gap, surface, field, text);
         } else {
             boolean floating = shape != 3;
             float inset = floating ? w * (100 - mods.getInt("width", 92)) / 200 : 0;
@@ -255,6 +243,66 @@ final class Mock extends View implements SharedPreferences.OnSharedPreferenceCha
         }
         box(middle - 90, 520, middle + 90, 556, 18, field);
         word("15 trackers blocked", middle, 543, 14, text, Paint.Align.CENTER);
+        if (weather.getBoolean("on", true)) {
+            float wide2 = weather.getInt("wide", 100), high = weather.getInt("height", 34);
+            float px = 8 + Math.max(0, w - wide2 - 16) * weather.getInt("across", 0) / 100f;
+            float py = 40 + 15 + weather.getInt("down", 0);
+            box(px, py, px + wide2, py + high, Math.min(weather.getInt("round", 28), high / 2), field);
+            word(weather.getString("text", "⛅  24°C"), px + wide2 / 2, py + high / 2 + 5,
+                    Math.min(14, high * 0.46f), text, Paint.Align.CENTER);
+        }
+    }
+
+    /** A plain sample website from the given height down. */
+    private void site(float w, float h, float top) {
+        box(0, top, w, h, 0, 0xFFF9F9FB);
+        box(20, top + 24, w * 0.6f, top + 44, 6, 0xFF33323A);
+        box(20, top + 64, w - 20, top + 224, 14, 0xFFD9D8E0);
+        for (int i = 0; i < 9; i++) {
+            box(20, top + 248 + i * 30, w - 20 - i % 3 * 40, top + 260 + i * 30, 6, 0xFFC4C3CC);
+        }
+    }
+
+    private void landscape(float w, float h, int shape, int type, float gap, int surface,
+            int field, int text) {
+        float round = shape == 2 ? 14 : 26, t = h - gap - 52;
+        if (shape == 3) {
+            box(0, 0, w, 56, 0, surface);
+            box(16, 6, w - 160, 50, mods.getInt("corners", 24), field);
+            int[] icons = {0, 1, 3, 4};
+            for (int i = 0; i < 4; i++) button(icons[i], w - 128 + i * 34, 28, text);
+        } else if (type == 3) {
+            box(0, 0, w, 56, 0, surface);
+            for (int i = 0; i < 3; i++) button(i, 32 + i * 48, 28, text);
+            box(160, 8, w - 112, 48, mods.getInt("corners", 24), field);
+            word("mozilla.org", 180, 33, 14, text, Paint.Align.LEFT);
+            button(3, w - 76, 28, text);
+            button(4, w - 32, 28, text);
+        } else {
+            float search;
+            if (type == 2) {
+                box(0, h - 56, w, h, 0, surface);
+                for (int i = 0; i < 5; i++) button(i, 36 + i * (w - 184) / 4, h - 28, text);
+                search = w - 104;
+                t = h - 54;
+            } else if (type == 1) {
+                box(12, t, 166, t + 52, round, surface);
+                box(w - 126, t, w - 12, t + 52, round, surface);
+                for (int i = 0; i < 3; i++) button(i, 40 + i * 49, t + 26, text);
+                for (int i = 3; i < 5; i++) button(i, w - 98 + (i - 3) * 56, t + 26, text);
+                search = w - 186;
+            } else {
+                box(w - 280, t, w - 12, t + 52, round, surface);
+                for (int i = 0; i < 5; i++) button(i, w - 244 + i * 49, t + 26, text);
+                search = w - 340;
+            }
+            box(search, t, search + 52, t + 52, 26, surface);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2 * u);
+            paint.setColor(text);
+            c.drawCircle((search + 24) * u, (t + 24) * u, 7 * u, paint);
+            c.drawLine((search + 29) * u, (t + 29) * u, (search + 35) * u, (t + 35) * u, paint);
+        }
     }
 
     /** A website with the address bar over it, for the address bar's own settings. */
@@ -266,12 +314,7 @@ final class Mock extends View implements SharedPreferences.OnSharedPreferenceCha
         // "When scrolling" previews the scrolled page.
         boolean scrolled = previewScrolled();
         if (scrolled && scroll != 0) top = scroll == 2 ? 40 : 0;
-        box(0, top, w, h, 0, 0xFFF9F9FB);
-        box(20, top + 24, w * 0.6f, top + 44, 6, 0xFF33323A);
-        box(20, top + 64, w - 20, top + 224, 14, 0xFFD9D8E0);
-        for (int i = 0; i < 9; i++) {
-            box(20, top + 248 + i * 30, w - 20 - i % 3 * 40, top + 260 + i * 30, 6, 0xFFC4C3CC);
-        }
+        site(w, h, top);
         if (top > 0) box(0, 0, w, top, 0, surface);
         if (top == 112) {
             box(16, 52, w - 16, 104, corner, field);
