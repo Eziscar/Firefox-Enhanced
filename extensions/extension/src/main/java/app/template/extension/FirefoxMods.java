@@ -1033,7 +1033,7 @@ public final class FirefoxMods {
             } else if (option.equals("weather_city")) {
                 if (state == null) Weather.choose(this);
                 else finish();
-            } else if (option.equals(SHAPE) || option.equals("sidebar") || option.equals("shortcuts")) {
+            } else if (option.equals(SHAPE) || option.equals("sidebar") || option.equals("shortcuts") || option.equals("header")) {
                 Pages.show(this, option);
             } else {
                 edit(option);

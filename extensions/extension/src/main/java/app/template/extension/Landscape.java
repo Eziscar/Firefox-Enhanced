@@ -34,6 +34,7 @@ public final class Landscape extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF leftPill = new RectF(), rightPill = new RectF();
     private final RectF search = new RectF(), toggle = new RectF(), strip = new RectF();
+    private final RectF unified = new RectF();
     /** What each view looked like before landscape changed it. */
     private final Map<View, int[]> saved = new WeakHashMap<>();
     private final Set<View> bars = Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
@@ -156,23 +157,22 @@ public final class Landscape extends View {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             window.setAttributes(params);
         }
-        boolean top = type == 3 && toolbar != null;
-        toolbarBottom = 0;
+        // The unified bar is drawn here, so Firefox's own is never needed until you search.
+        int slim = type == 3 ? (int) (52 * dp) : 0;
+        toolbarBottom = slim;
         if (toolbar != null) {
             int[] was = remember(toolbar);
-            if (!top) margins(toolbar, was[1], was[2], was[3], was[4]);
-            int wanted = top ? VISIBLE : GONE;
-            if (toolbar.getVisibility() != wanted) toolbar.setVisibility(wanted);
-            toolbar.setScaleX(1);
-            toolbar.setAlpha(1);
+            margins(toolbar, was[1], was[2], was[3], was[4]);
+            if (toolbar.getVisibility() != GONE) toolbar.setVisibility(GONE);
         }
-        for (View home : FirefoxMods.all(activity, root, "homepageView")) widen(home, root);
+        for (View home : FirefoxMods.all(activity, root, "homepageView")) {
+            widen(home, root);
+            int[] was = remember(home);
+            margins(home, was[1], slim > 0 ? slim : was[2], was[3], was[4]);
+        }
         for (View page : FirefoxMods.all(activity, root, "swipeRefresh")) {
             int[] was = remember(page);
-            boolean above = top && toolbar.getTop() < root.getHeight() / 2;
-            margins(page, was[1], above ? toolbar.getHeight() : 0, was[3],
-                    top && !above ? toolbar.getHeight() : 0);
-            if (above) toolbarBottom = toolbar.getHeight();
+            margins(page, was[1], slim, was[3], 0);
             page.setTranslationY(0);
             widen(page, root);
             View engine = Immersive.engine(page);
@@ -248,15 +248,14 @@ public final class Landscape extends View {
         search.setEmpty();
         toggle.setEmpty();
         strip.setEmpty();
+        unified.setEmpty();
         float half = picture == null ? 0 : picture.getWidth() - split;
         if (type == 3) {
-            if (toolbar != null && picture != null) {
-                toolbar.getLocationInWindow(at);
-                float middle = at[1] - mine[1] + toolbar.getHeight() / 2f;
-                leftPill.set(left, middle - 26 * dp, left + split, middle + 26 * dp);
-                rightPill.set(w - right - half, middle - 26 * dp, w - right, middle + 26 * dp);
-                int[] was = remember(toolbar);
-                margins(toolbar, left + split, was[2], right + (int) half, was[4]);
+            unified.set(left + 8 * dp, 4 * dp, w - right - 8 * dp, 48 * dp);
+            if (picture != null) {
+                leftPill.set(unified.left + 2 * dp, 6 * dp, unified.left + 2 * dp + split, 46 * dp);
+                rightPill.set(unified.right - 2 * dp - half, 6 * dp, unified.right - 2 * dp, 46 * dp);
+                search.set(leftPill.right + 4 * dp, 9 * dp, rightPill.left - 4 * dp, 43 * dp);
             }
         } else if (collapsed) {
             toggle.set(end - 44 * dp, y + 4 * dp, end, y + 48 * dp);
@@ -346,15 +345,24 @@ public final class Landscape extends View {
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(surface);
         if (!strip.isEmpty()) canvas.drawRect(strip, paint);
-        if (type == 3 && toolbar != null && !leftPill.isEmpty()) {
-            float t = leftPill.centerY() - toolbar.getHeight() / 2f, b = t + toolbar.getHeight();
-            canvas.drawRect(0, t, leftPill.right, b, paint);
-            canvas.drawRect(rightPill.left, t, getWidth(), b, paint);
-            // Rounded corners on the page under the bar.
-            if (toolbarBottom > 0) {
-                FirefoxMods.Wedges.draw(canvas, paint, 0, b, getWidth(),
-                        prefs.getInt("corners", 24) * dp, true);
-            }
+        if (type == 3) {
+            int corners = prefs.getInt("corners", 24);
+            float round = Math.min(corners, 22) * dp;
+            canvas.drawRect(0, 0, getWidth(), toolbarBottom, paint);
+            // Rounded corners on the page under the bar, then the bar itself.
+            FirefoxMods.Wedges.draw(canvas, paint, 0, toolbarBottom, getWidth(), corners * dp, true);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Cards.color(activity));
+            canvas.drawRoundRect(unified, round, round, paint);
+            paint.setColor(surface);
+            canvas.drawRoundRect(search, Math.min(corners, 17) * dp, Math.min(corners, 17) * dp, paint);
+            String[] page = ShareRow.page();
+            String host = page == null ? null : android.net.Uri.parse(page[0]).getHost();
+            paint.setColor(Reflect.night(activity) ? 0xFFE6E1E5 : 0xFF1D1B20);
+            paint.setTextSize(14 * dp);
+            paint.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(host == null ? "Search or enter address" : host, search.centerX(),
+                    search.centerY() + 5 * dp, paint);
         }
         if (picture != null && !leftPill.isEmpty()) {
             paint.setStyle(Paint.Style.FILL);
@@ -364,11 +372,12 @@ public final class Landscape extends View {
                 canvas.drawRoundRect(leftPill, radius, radius, paint);
                 canvas.drawRoundRect(rightPill, radius, radius, paint);
             }
-            int h = picture.getHeight();
-            canvas.drawBitmap(picture, new Rect(0, 0, split, h), leftPill, null);
-            canvas.drawBitmap(picture, new Rect(split, 0, picture.getWidth(), h), rightPill, null);
+            // The unified row is slimmer than the bar, so only its middle is shown.
+            int h = picture.getHeight(), cut = Math.max(0, (h - (int) leftPill.height()) / 2);
+            canvas.drawBitmap(picture, new Rect(0, cut, split, h - cut), leftPill, null);
+            canvas.drawBitmap(picture, new Rect(split, cut, picture.getWidth(), h - cut), rightPill, null);
         }
-        if (!search.isEmpty()) {
+        if (!search.isEmpty() && type != 3) {
             circle(canvas, search);
             float x = search.centerX(), y = search.centerY();
             canvas.drawCircle(x - 2 * dp, y - 2 * dp, 7 * dp, paint);
@@ -403,7 +412,7 @@ public final class Landscape extends View {
         } else if ((touched == leftPill || touched == rightPill) && bar != null) {
             float inBar = x - touched.left + (touched == rightPill ? split : 0);
             MotionEvent sent = MotionEvent.obtain(e);
-            sent.setLocation(inBar, y - touched.top);
+            sent.setLocation(inBar, y - touched.top + Math.max(0, (bar.getHeight() - touched.height()) / 2));
             bar.dispatchTouchEvent(sent);
             sent.recycle();
             drawn = 0;
